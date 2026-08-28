@@ -1,0 +1,57 @@
+name: Publish Docker Package
+
+# Roda quando uma tag no formato vX.Y.Z (ex: v1.0.0) é criada e enviada ao repositório
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository }}
+
+jobs:
+  build-and-publish:
+    name: Build e Publish da imagem Docker
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+      packages: write # necessário para publicar no GitHub Container Registry
+
+    steps:
+      # 1. Faz o checkout do código na tag criada
+      - name: Checkout do código
+        uses: actions/checkout@v4
+
+      # 2. Configura o Buildx (necessário para builds mais eficientes/multiplataforma)
+      - name: Configurar Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      # 3. Autentica no GitHub Container Registry usando o token automático do workflow
+      - name: Login no ghcr.io
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # 4. Extrai metadados (tags e labels) da imagem a partir da tag do Git
+      - name: Extrair metadados da imagem
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=latest
+
+      # 5. Faz o build da imagem e publica no ghcr.io
+      - name: Build e push da imagem Docker
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
