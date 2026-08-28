@@ -1,0 +1,12 @@
+<?xml version="1.0"?>
+<ruleset name="Backend">
+    <description>Padrao de code style do projeto (PSR-12)</description>
+
+    <file>src</file>
+    <file>tests</file>
+
+    <arg name="colors"/>
+    <arg value="p"/>
+
+    <rule ref="PSR12"/>
+</ruleset>
