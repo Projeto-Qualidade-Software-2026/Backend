@@ -1,0 +1,62 @@
+name: CI
+
+# Roda em todos push e pull request direcionados às branches main e develop
+on:
+  push:
+    branches:
+      - main
+      - develop
+  pull_request:
+    branches:
+      - main
+      - develop
+
+jobs:
+  build-and-test:
+    name: Build, Testes e Code Style
+    runs-on: ubuntu-latest
+
+    strategy:
+      matrix:
+        php-version: ['8.3']
+
+    steps:
+      # 1. Faz o checkout do código do repositório
+      - name: Checkout do código
+        uses: actions/checkout@v4
+
+      # 2. Configura o ambiente PHP com a versão desejada
+      - name: Configurar PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php-version }}
+          extensions: mbstring, xml, ctype, iconv, intl, pdo, dom, filter, json
+          coverage: none
+          tools: composer
+
+      # 3. Cacheia as dependências do Composer para acelerar builds futuros
+      - name: Obter diretório de cache do Composer
+        id: composer-cache
+        run: echo "dir=$(composer config cache-files-dir)" >> "$GITHUB_OUTPUT"
+
+      - name: Cachear dependências do Composer
+        uses: actions/cache@v4
+        with:
+          path: ${{ steps.composer-cache.outputs.dir }}
+          key: ${{ runner.os }}-composer-${{ hashFiles('**/composer.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-composer-
+
+      # 4. Instala as dependências PHP via Composer
+      - name: Instalar dependências (Composer)
+        run: composer install --prefer-dist --no-progress --no-interaction
+
+      # 5. Roda a suíte de testes com PHPUnit
+      - name: Rodar testes (PHPUnit)
+        run: vendor/bin/phpunit --colors=always
+
+      # 6. Verifica o code style com PHP_CodeSniffer (padrão PSR-12)
+      #    Caso o projeto utilize PHP CS Fixer, substitua o passo abaixo por:
+      #    run: vendor/bin/php-cs-fixer fix --dry-run --diff
+      - name: Verificar code style (PHP_CodeSniffer)
+        run: vendor/bin/phpcs
