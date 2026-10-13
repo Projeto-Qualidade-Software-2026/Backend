@@ -1,62 +1,129 @@
 name: CI
 
-# Roda em todos push e pull request direcionados às branches main e develop
+# Roda em todo push e pull request para main e develop.
+# Os 3 jobs rodam em paralelo: o tempo total é o do job mais lento (~1-2 min).
 on:
   push:
-    branches:
-      - main
-      - develop
+    branches: [main, develop]
   pull_request:
-    branches:
-      - main
-      - develop
+    branches: [main, develop]
+
+# Um push novo na mesma branch cancela a execução anterior, que ficou obsoleta.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+# A API (Laravel) fica em laravel-app/. A raiz do repositório tem só o esqueleto antigo.
+defaults:
+  run:
+    working-directory: laravel-app
+
+env:
+  PHP_VERSION: '8.4'
 
 jobs:
-  build-and-test:
-    name: Build, Testes e Code Style
+  qualidade:
+    name: Qualidade de código
     runs-on: ubuntu-latest
-
-    strategy:
-      matrix:
-        php-version: ['8.3']
-
+    timeout-minutes: 5
     steps:
-      # 1. Faz o checkout do código do repositório
-      - name: Checkout do código
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      # 2. Configura o ambiente PHP com a versão desejada
-      - name: Configurar PHP
-        uses: shivammathur/setup-php@v2
+      - uses: shivammathur/setup-php@v2
         with:
-          php-version: ${{ matrix.php-version }}
-          extensions: mbstring, xml, ctype, iconv, intl, pdo, dom, filter, json
+          php-version: ${{ env.PHP_VERSION }}
           coverage: none
           tools: composer
 
-      # 3. Cacheia as dependências do Composer para acelerar builds futuros
-      - name: Obter diretório de cache do Composer
-        id: composer-cache
-        run: echo "dir=$(composer config cache-files-dir)" >> "$GITHUB_OUTPUT"
-
-      - name: Cachear dependências do Composer
+      - name: Cache do Composer
         uses: actions/cache@v4
         with:
-          path: ${{ steps.composer-cache.outputs.dir }}
-          key: ${{ runner.os }}-composer-${{ hashFiles('**/composer.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-composer-
+          path: ~/.cache/composer/files
+          key: composer-${{ runner.os }}-${{ hashFiles('laravel-app/composer.lock') }}
+          restore-keys: composer-${{ runner.os }}-
 
-      # 4. Instala as dependências PHP via Composer
-      - name: Instalar dependências (Composer)
+      - name: Instalar dependências
         run: composer install --prefer-dist --no-progress --no-interaction
 
-      # 5. Roda a suíte de testes com PHPUnit
-      - name: Rodar testes (PHPUnit)
-        run: vendor/bin/phpunit --colors=always
+      - name: Validar composer.json e composer.lock
+        run: composer validate --strict
 
-      # 6. Verifica o code style com PHP_CodeSniffer (padrão PSR-12)
-      #    Caso o projeto utilize PHP CS Fixer, substitua o passo abaixo por:
-      #    run: vendor/bin/php-cs-fixer fix --dry-run --diff
-      - name: Verificar code style (PHP_CodeSniffer)
-        run: vendor/bin/phpcs
+      - name: Sintaxe PHP (php -l)
+        run: find app bootstrap config database routes tests -name '*.php' -print0 | xargs -0 -n1 -P4 php -l > /dev/null
+
+      # Bloqueante: os testes seguem o padrão Laravel (Pint).
+      - name: Code style dos testes (Pint)
+        run: vendor/bin/pint --test tests
+
+      # Não bloqueante: o código da API ainda não foi formatado no padrão Pint.
+      # Para tornar bloqueante: rode "vendor/bin/pint" uma vez e apague o "|| echo" abaixo.
+      - name: Code style da API (Pint, apenas aviso)
+        run: |
+          vendor/bin/pint --test -v || echo "::warning title=Code style::Há arquivos fora do padrão Pint. Rode 'vendor/bin/pint' em laravel-app/ para corrigir."
+
+  testes:
+    name: Testes e cobertura
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ env.PHP_VERSION }}
+          extensions: pdo_sqlite, sqlite3
+          coverage: pcov
+          tools: composer
+
+      - name: Cache do Composer
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/composer/files
+          key: composer-${{ runner.os }}-${{ hashFiles('laravel-app/composer.lock') }}
+          restore-keys: composer-${{ runner.os }}-
+
+      - name: Instalar dependências
+        run: composer install --prefer-dist --no-progress --no-interaction
+
+      - name: Preparar ambiente de teste
+        run: |
+          cp .env.example .env
+          php artisan key:generate
+
+      # Feature (API real: auth, perfil, amizades, segurança, moderação, banco) + Unit (arquitetura).
+      # Banco SQLite em memória (phpunit.xml). Reprova se a cobertura ficar abaixo de 90%.
+      - name: Testes (PHPUnit) com cobertura mínima de 90%
+        run: php artisan test --coverage --min=90 --log-junit junit.xml
+
+      - name: Relatório dos testes
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: relatorio-testes-backend
+          path: laravel-app/junit.xml
+          if-no-files-found: ignore
+
+  seguranca:
+    name: Segurança
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ env.PHP_VERSION }}
+          coverage: none
+          tools: composer
+
+      # Consulta a base de vulnerabilidades conhecidas para as versões do composer.lock.
+      - name: Vulnerabilidades nas dependências (composer audit)
+        run: composer audit --locked
+
+      - name: Nenhum .env versionado
+        working-directory: .
+        run: |
+          if git ls-files | grep -E '(^|/)\.env$'; then
+            echo "::error title=Segredo versionado::Arquivo .env commitado. Remova-o do repositório."
+            exit 1
+          fi
