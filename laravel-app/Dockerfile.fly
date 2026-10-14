@@ -1,0 +1,31 @@
+# Imagem de produção da API (Fly.io). O Dockerfile ao lado é o de desenvolvimento (docker-compose).
+
+# 1) Dependências PHP sem pacotes de dev
+FROM composer:2 AS vendor
+WORKDIR /app
+COPY composer.json composer.lock ./
+RUN composer install --no-dev --no-scripts --no-autoloader --prefer-dist --no-interaction --no-progress
+COPY . .
+RUN composer dump-autoload --optimize --classmap-authoritative --no-dev
+
+# 2) Servidor: FrankenPHP (Caddy + PHP), pronto para produção e sem nginx/php-fpm separados
+FROM dunglas/frankenphp:1-php8.4
+
+RUN install-php-extensions pdo_pgsql opcache intl zip
+
+ENV APP_ENV=production \
+    APP_DEBUG=false \
+    LOG_CHANNEL=stderr \
+    SERVER_NAME=:8080
+
+WORKDIR /app
+COPY --from=vendor /app /app
+COPY docker/php.ini /usr/local/etc/php/conf.d/zz-tpost.ini
+COPY docker/iniciar.sh /usr/local/bin/iniciar
+RUN chmod +x /usr/local/bin/iniciar \
+    && rm -f .env \
+    && mkdir -p storage/framework/cache storage/framework/sessions storage/framework/views storage/logs bootstrap/cache \
+    && chown -R www-data:www-data storage bootstrap/cache
+
+EXPOSE 8080
+CMD ["iniciar"]
