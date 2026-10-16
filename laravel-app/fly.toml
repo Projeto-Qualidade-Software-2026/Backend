@@ -1,0 +1,39 @@
+# API do TPost no Fly.io. Deploy: "fly deploy" dentro de laravel-app/ (ou pelo workflow de CD).
+app = 'tpost-api'
+primary_region = 'gru'
+
+[build]
+  dockerfile = 'Dockerfile.fly'
+
+[deploy]
+  # Cria/atualiza as tabelas no Postgres antes de liberar a versão nova.
+  release_command = 'php artisan migrate --force'
+
+[env]
+  APP_NAME = 'TPost'
+  APP_URL = 'https://tpost-api.fly.dev'
+  DB_CONNECTION = 'pgsql'
+  LOG_LEVEL = 'info'
+  CACHE_STORE = 'database'
+  SESSION_DRIVER = 'database'
+  QUEUE_CONNECTION = 'sync'
+  # Segredos (fly secrets): APP_KEY, DB_URL e, quando houver, ANTHROPIC_API_KEY.
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  # Desliga a máquina sem acesso e religa na primeira requisição (economiza o trial).
+  auto_stop_machines = 'stop'
+  auto_start_machines = true
+  min_machines_running = 0
+
+  [[http_service.checks]]
+    method = 'GET'
+    path = '/api/health'
+    interval = '15s'
+    timeout = '5s'
+    grace_period = '20s'
+
+[[vm]]
+  size = 'shared-cpu-1x'
+  memory = '512mb'
