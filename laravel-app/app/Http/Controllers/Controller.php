@@ -1,6 +1,5 @@
 <?php
-
-    namespace App\Http\Controllers;
+namespace App\Http\Controllers;
 
     use OpenApi\Attributes as OA;
 

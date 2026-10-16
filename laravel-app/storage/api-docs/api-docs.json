@@ -139,6 +139,239 @@
                 ]
             }
         },
+        "/feed": {
+            "get": {
+                "tags": [
+                    "Publicações"
+                ],
+                "summary": "Listar publicações do feed",
+                "operationId": "558ace6c739631bdc41a629d3778788d",
+                "responses": {
+                    "200": {
+                        "description": "Feed listado com sucesso"
+                    },
+                    "401": {
+                        "description": "Usuário não autenticado"
+                    }
+                },
+                "security": [
+                    {
+                        "tokenAutenticacao": []
+                    }
+                ]
+            }
+        },
+        "/publicacoes": {
+            "post": {
+                "tags": [
+                    "Publicações"
+                ],
+                "summary": "Criar publicação",
+                "operationId": "582c7483d7310f360eb3be4d08f364ee",
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "multipart/form-data": {
+                            "schema": {
+                                "required": [
+                                    "conteudo"
+                                ],
+                                "properties": {
+                                    "conteudo": {
+                                        "type": "string",
+                                        "example": "Minha primeira publicação no TPost!",
+                                        "maxLength": 280
+                                    },
+                                    "imagem": {
+                                        "type": "string",
+                                        "format": "binary"
+                                    }
+                                },
+                                "type": "object"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "201": {
+                        "description": "Publicação criada com sucesso"
+                    },
+                    "401": {
+                        "description": "Usuário não autenticado"
+                    },
+                    "422": {
+                        "description": "Dados inválidos"
+                    }
+                },
+                "security": [
+                    {
+                        "tokenAutenticacao": []
+                    }
+                ]
+            }
+        },
+        "/publicacoes/{id}/comentarios": {
+            "get": {
+                "tags": [
+                    "Comentários"
+                ],
+                "summary": "Listar comentários de uma publicação",
+                "operationId": "94904a9c8950f8ae6a3b13dca3c674e4",
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "example": 1
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Comentários listados com sucesso"
+                    },
+                    "401": {
+                        "description": "Não autenticado"
+                    },
+                    "404": {
+                        "description": "Publicação não encontrada"
+                    }
+                },
+                "security": [
+                    {
+                        "tokenAutenticacao": []
+                    }
+                ]
+            },
+            "post": {
+                "tags": [
+                    "Comentários"
+                ],
+                "summary": "Comentar em uma publicação",
+                "operationId": "ef091e29f8197e2260165852f27c12c7",
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "example": 1
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "required": [
+                                    "conteudo"
+                                ],
+                                "properties": {
+                                    "conteudo": {
+                                        "type": "string",
+                                        "example": "Muito boa essa publicação!",
+                                        "maxLength": 280
+                                    }
+                                },
+                                "type": "object"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "201": {
+                        "description": "Comentário criado com sucesso"
+                    },
+                    "401": {
+                        "description": "Usuário não autenticado"
+                    },
+                    "422": {
+                        "description": "Dados inválidos"
+                    }
+                },
+                "security": [
+                    {
+                        "tokenAutenticacao": []
+                    }
+                ]
+            }
+        },
+        "/publicacoes/{id}/curtir": {
+            "post": {
+                "tags": [
+                    "Interações"
+                ],
+                "summary": "Curtir ou remover curtida de uma publicação",
+                "operationId": "e4833b92f4af7eb22ee146f0392416ce",
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "example": 1
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Curtida processada com sucesso"
+                    },
+                    "401": {
+                        "description": "Usuário não autenticado"
+                    },
+                    "404": {
+                        "description": "Publicação não encontrada"
+                    }
+                },
+                "security": [
+                    {
+                        "tokenAutenticacao": []
+                    }
+                ]
+            }
+        },
+        "/publicacoes/{id}/repostar": {
+            "post": {
+                "tags": [
+                    "Interações"
+                ],
+                "summary": "Repostar ou remover repostagem",
+                "operationId": "bb504bb1795e8e4ba341318260f7fa38",
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "example": 1
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Repostagem processada com sucesso"
+                    },
+                    "401": {
+                        "description": "Usuário não autenticado"
+                    },
+                    "404": {
+                        "description": "Publicação não encontrada"
+                    }
+                },
+                "security": [
+                    {
+                        "tokenAutenticacao": []
+                    }
+                ]
+            }
+        },
         "/perfil": {
             "get": {
                 "tags": [
@@ -218,6 +451,18 @@
         {
             "name": "Autenticação",
             "description": "Autenticação"
+        },
+        {
+            "name": "Publicações",
+            "description": "Publicações"
+        },
+        {
+            "name": "Comentários",
+            "description": "Comentários"
+        },
+        {
+            "name": "Interações",
+            "description": "Interações"
         },
         {
             "name": "Perfil",
