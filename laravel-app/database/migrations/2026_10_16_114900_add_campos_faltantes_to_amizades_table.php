@@ -69,6 +69,7 @@ return new class extends Migration
             });
         }
 
+        //fim da condicional
         if (Schema::hasColumn('amizades', 'status')) {
             Schema::table('amizades', function (Blueprint $table) {
                 $table->dropColumn('status');
