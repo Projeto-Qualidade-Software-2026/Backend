@@ -1,0 +1,26 @@
+# Caddy: único container com portas abertas na VM (80 e 443).
+# Encaminha cada endereço para o container certo pela rede tpost-edge.
+
+services:
+  caddy:
+    image: caddy:2
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    env_file: .env
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    restart: unless-stopped
+    networks: [edge]
+
+networks:
+  edge:
+    external: true
+    name: tpost-edge
+
+volumes:
+  caddy_data: {}
+  caddy_config: {}

@@ -51,7 +51,9 @@ jobs:
       - name: Build e push da imagem Docker
         uses: docker/build-push-action@v6
         with:
-          context: .
+          # Imagem de produção da API (a raiz do repositório tem só o esqueleto antigo).
+          context: laravel-app
+          file: laravel-app/Dockerfile.fly
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}

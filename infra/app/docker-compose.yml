@@ -1,0 +1,105 @@
+# Um ambiente do TPost (produção OU homologação) na VM.
+# O mesmo arquivo serve para os dois: cada pasta (/srv/tpost/prod e /srv/tpost/homolog)
+# tem o seu .env, com senhas, chave do Laravel e a tag das imagens (production | homolog).
+#
+# O pipeline do Backend copia este arquivo para a pasta do ambiente a cada deploy.
+# Cada repositório atualiza só o seu serviço: Backend -> api, Frontend -> web, Mobile -> mobile.
+
+services:
+  # Postgres com pgaudit: registra no log escritas, DDL e mudanças de permissão.
+  # Os logs vão para o stdout do container (docker logs) e daí para o Loki.
+  db:
+    image: tpost-postgres-pgaudit:17
+    build:
+      dockerfile_inline: |
+        FROM postgres:17
+        RUN apt-get update \
+         && apt-get install -y --no-install-recommends postgresql-17-pgaudit \
+         && rm -rf /var/lib/apt/lists/*
+        RUN echo "CREATE EXTENSION IF NOT EXISTS pgaudit;" > /docker-entrypoint-initdb.d/10-pgaudit.sql
+    command:
+      - postgres
+      - -c
+      - shared_preload_libraries=pgaudit
+      - -c
+      - pgaudit.log=write,ddl,role
+      - -c
+      - pgaudit.log_relation=on
+      - -c
+      - pgaudit.log_parameter=off
+      - -c
+      - log_connections=on
+      - -c
+      - log_disconnections=on
+      - -c
+      - "log_line_prefix=%m [%p] user=%u db=%d client=%h "
+    environment:
+      POSTGRES_DB: tpost
+      POSTGRES_USER: tpost
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?defina DB_PASSWORD no .env}
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tpost -d tpost"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+    networks: [interna]
+
+  # API Laravel (imagem do Dockerfile.fly: FrankenPHP na porta 8080).
+  api:
+    image: ${REGISTRY}/backend:${ENV_TAG}
+    environment:
+      APP_NAME: TPost
+      APP_ENV: ${APP_ENV}
+      APP_DEBUG: "false"
+      APP_KEY: ${APP_KEY:?defina APP_KEY no .env}
+      APP_URL: ${APP_URL}
+      LOG_CHANNEL: stderr
+      LOG_LEVEL: info
+      DB_CONNECTION: pgsql
+      DB_HOST: db
+      DB_PORT: "5432"
+      DB_DATABASE: tpost
+      DB_USERNAME: tpost
+      DB_PASSWORD: ${DB_PASSWORD}
+      DB_SSLMODE: disable
+      CACHE_STORE: database
+      SESSION_DRIVER: database
+      QUEUE_CONNECTION: sync
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      interna: {}
+      edge:
+        aliases: ["${ENV_TAG}-api"]
+
+  # Front web (Vite + nginx na porta 8080).
+  web:
+    image: ${REGISTRY}/frontend:${ENV_TAG}
+    restart: unless-stopped
+    networks:
+      edge:
+        aliases: ["${ENV_TAG}-web"]
+
+  # Versão web do app mobile (Expo export + nginx na porta 8080).
+  mobile:
+    image: ${REGISTRY}/mobile:${ENV_TAG}
+    restart: unless-stopped
+    networks:
+      edge:
+        aliases: ["${ENV_TAG}-mobile"]
+
+networks:
+  interna: {}
+  # Rede compartilhada com o Caddy (criada uma vez: docker network create tpost-edge).
+  edge:
+    external: true
+    name: tpost-edge
+
+volumes:
+  db_data: {}
