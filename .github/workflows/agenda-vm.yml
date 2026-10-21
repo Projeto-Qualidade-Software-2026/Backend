@@ -1,0 +1,65 @@
+name: Agenda da VM
+
+# Economia: desliga (desaloca) a VM do Azure às 23h e liga às 9h, horário de Brasília.
+# Com a VM desalocada o Azure não cobra CPU/memória; disco e IP fixo continuam.
+# Ao ligar, o Docker sobe sozinho e todos os containers voltam (restart: unless-stopped).
+#
+# O GitHub executa agendamentos em UTC e pode atrasar alguns minutos; por isso os minutos
+# "quebrados" e a ligação um pouco antes das 9h.
+# Para ligar/desligar na mão (ex.: demo à noite): Actions > Agenda da VM > Run workflow.
+on:
+  schedule:
+    - cron: '7 2 * * *'     # 23:07 em Brasília -> desligar
+    - cron: '47 11 * * *'   # 08:47 em Brasília -> ligar
+  workflow_dispatch:
+    inputs:
+      acao:
+        description: O que fazer com a VM
+        type: choice
+        options: [ligar, desligar]
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: agenda-vm
+  cancel-in-progress: false
+
+jobs:
+  vm:
+    name: ${{ github.event_name == 'workflow_dispatch' && inputs.acao || (github.event.schedule == '7 2 * * *' && 'desligar' || 'ligar') }} a VM
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      ACAO: ${{ github.event_name == 'workflow_dispatch' && inputs.acao || (github.event.schedule == '7 2 * * *' && 'desligar' || 'ligar') }}
+      GRUPO: rg-tpost
+      VM: tpost-vm
+    steps:
+      # Credencial de um service principal com papel "Virtual Machine Contributor" SÓ nesta VM.
+      - uses: azure/login@v2
+        with:
+          creds: ${{ secrets.AZURE_CREDENTIALS }}
+
+      - name: Estado atual
+        run: az vm get-instance-view -g "$GRUPO" -n "$VM" --query "instanceView.statuses[?starts_with(code, 'PowerState/')].displayStatus" -o tsv
+
+      - name: Desligar (desalocar)
+        if: env.ACAO == 'desligar'
+        run: az vm deallocate -g "$GRUPO" -n "$VM"
+
+      - name: Ligar
+        if: env.ACAO == 'ligar'
+        run: az vm start -g "$GRUPO" -n "$VM"
+
+      - name: Estado final
+        run: az vm get-instance-view -g "$GRUPO" -n "$VM" --query "instanceView.statuses[?starts_with(code, 'PowerState/')].displayStatus" -o tsv
+
+      # Depois de ligar, confere que os containers voltaram e os sites respondem por HTTPS.
+      - name: Conferir sites
+        if: env.ACAO == 'ligar'
+        run: |
+          for url in https://tpost.com.br/api/health https://homolog.tpost.com.br/api/health \
+                     https://tpost.com.br/ https://m.tpost.com.br/ https://grafana.tpost.com.br/api/health; do
+            curl -fsS --retry 20 --retry-delay 15 --retry-all-errors -o /dev/null -w "%{http_code} %{url_effective}\n" "$url"
+          done
