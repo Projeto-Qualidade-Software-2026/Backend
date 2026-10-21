@@ -2,10 +2,15 @@
 namespace App\Models;
 
     use Illuminate\Database\Eloquent\Model;
+    use OwenIt\Auditing\Auditable as AuditableTrait;
+    use OwenIt\Auditing\Contracts\Auditable;
     use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-    class Comentario extends Model
+    class Comentario extends Model implements Auditable
     {
+        // Auditoria: cada create/update/delete gera um registro na tabela audits.
+        use AuditableTrait;
+
         protected $fillable = [
             'usuario_id',
             'publicacao_id',

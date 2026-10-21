@@ -14,10 +14,7 @@ class BancoDeDadosTest extends TestCase
 
     // Bugs já conhecidos: o teste marca como incompleto em vez de reprovar a pipeline.
     // Ao corrigir, remova daqui; se o bug voltar, o teste reprova.
-    private const BUGS_CONHECIDOS = [
-        'App\\Models\\Publicacao' => 'o model procura a tabela "publicacaos", mas a migration cria "publicacoes". '
-            .'Correção: adicionar protected $table = \'publicacoes\'; em app/Models/Publicacao.php.',
-    ];
+    private const BUGS_CONHECIDOS = [];
 
     public function test_toda_tabela_de_model_existe_depois_das_migrations(): void
     {

@@ -5,10 +5,18 @@ namespace App\Models;
     use Illuminate\Foundation\Auth\User as Authenticatable;
     use Illuminate\Notifications\Notifiable;
     use Laravel\Sanctum\HasApiTokens;
+    use OwenIt\Auditing\Auditable as AuditableTrait;
+    use OwenIt\Auditing\Contracts\Auditable;
 
-    class User extends Authenticatable
+    class User extends Authenticatable implements Auditable
     {
-        use HasApiTokens, HasFactory, Notifiable;
+        use HasApiTokens, HasFactory, Notifiable, AuditableTrait;
+
+        // Auditoria: nunca gravar senha nem token de sessão na tabela audits.
+        protected $auditExclude = [
+            'password',
+            'remember_token',
+        ];
 
         // Define os campos que podem ser preenchidos em operações.
         protected $fillable = [
