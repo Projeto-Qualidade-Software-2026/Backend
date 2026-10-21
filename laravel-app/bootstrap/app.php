@@ -13,6 +13,11 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        // Atrás do Caddy: confia nos cabeçalhos X-Forwarded-* para pegar o IP real
+        // do usuário (usado na auditoria) e o esquema https. A API não é exposta
+        // diretamente: só o Caddy alcança o container.
+        $middleware->trustProxies(at: '*');
+
         // APIs não devem redirecionar para uma página de login.
         $middleware->redirectGuestsTo(
             fn (Request $request) => $request->is('api/*') ? null : '/login'

@@ -1,0 +1,49 @@
+# Proxy reverso do TPost: um IP, vários endereços, HTTPS automático (Let's Encrypt).
+# Os nomes vêm do .env ao lado (PROD_HOST, HOMOLOG_HOST, ...).
+# Web e API ficam no mesmo endereço: /api e /docs vão para o Laravel, o resto para o front.
+
+(comum) {
+	encode zstd gzip
+	header -Server
+	# Log de acesso em JSON no stdout: o Loki coleta daqui.
+	log {
+		output stdout
+		format json
+	}
+}
+
+{$PROD_HOST} {
+	import comum
+	handle /api/* {
+		reverse_proxy production-api:8080
+	}
+	handle /docs* {
+		reverse_proxy production-api:8080
+	}
+	handle {
+		reverse_proxy production-web:8080
+	}
+}
+
+{$HOMOLOG_HOST} {
+	import comum
+	handle /api/* {
+		reverse_proxy homolog-api:8080
+	}
+	handle /docs* {
+		reverse_proxy homolog-api:8080
+	}
+	handle {
+		reverse_proxy homolog-web:8080
+	}
+}
+
+{$PROD_MOBILE_HOST} {
+	import comum
+	reverse_proxy production-mobile:8080
+}
+
+{$HOMOLOG_MOBILE_HOST} {
+	import comum
+	reverse_proxy homolog-mobile:8080
+}

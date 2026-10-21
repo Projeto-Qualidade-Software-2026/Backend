@@ -2,11 +2,16 @@
 namespace App\Models;
 
     use Illuminate\Database\Eloquent\Model;
+    use OwenIt\Auditing\Auditable as AuditableTrait;
+    use OwenIt\Auditing\Contracts\Auditable;
     use Illuminate\Database\Eloquent\Relations\BelongsTo;
     use Illuminate\Database\Eloquent\Relations\HasMany;
 
-    class Publicacao extends Model
+    class Publicacao extends Model implements Auditable
     {
+        // Auditoria: cada create/update/delete gera um registro na tabela audits.
+        use AuditableTrait;
+
         // Define o nome correto da tabela no PostgreSQL.
         protected $table = 'publicacoes';
             
