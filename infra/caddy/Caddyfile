@@ -47,3 +47,9 @@
 	import comum
 	reverse_proxy homolog-mobile:8080
 }
+
+# Grafana (observabilidade): login obrigatório, sem cadastro aberto.
+{$GRAFANA_HOST} {
+	import comum
+	reverse_proxy grafana:3000
+}

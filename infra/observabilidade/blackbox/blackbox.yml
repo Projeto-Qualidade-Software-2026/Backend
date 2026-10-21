@@ -1,0 +1,10 @@
+modules:
+  # Sucesso = resposta 2xx. Mede também tempo de resposta e validade do certificado.
+  http_2xx:
+    prober: http
+    timeout: 10s
+    http:
+      preferred_ip_protocol: ip4
+      follow_redirects: true
+      headers:
+        User-Agent: tpost-monitoramento/1.0

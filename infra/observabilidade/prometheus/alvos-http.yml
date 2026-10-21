@@ -1,0 +1,15 @@
+# Endereços testados a cada 15s pelo blackbox (passando pelo Caddy, com HTTPS real).
+# tipo=api dispara o alerta "API fora do ar".
+- targets: ["https://tpost.com.br/api/health"]
+  labels: { ambiente: producao, tipo: api }
+- targets: ["https://tpost.com.br/"]
+  labels: { ambiente: producao, tipo: web }
+- targets: ["https://m.tpost.com.br/"]
+  labels: { ambiente: producao, tipo: mobile }
+
+- targets: ["https://homolog.tpost.com.br/api/health"]
+  labels: { ambiente: homolog, tipo: api }
+- targets: ["https://homolog.tpost.com.br/"]
+  labels: { ambiente: homolog, tipo: web }
+- targets: ["https://m.homolog.tpost.com.br/"]
+  labels: { ambiente: homolog, tipo: mobile }

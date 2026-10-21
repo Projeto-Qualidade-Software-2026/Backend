@@ -1,0 +1,82 @@
+// Coleta os logs de todos os containers da VM e envia ao Loki.
+// Rótulos: ambiente (producao | homolog | infra), servico (api, db, web, mobile, caddy...), container.
+
+discovery.docker "containers" {
+  host             = "unix:///var/run/docker.sock"
+  refresh_interval = "15s"
+}
+
+discovery.relabel "containers" {
+  targets = discovery.docker.containers.targets
+
+  rule {
+    source_labels = ["__meta_docker_container_name"]
+    regex         = "/(.*)"
+    target_label  = "container"
+  }
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    target_label  = "servico"
+  }
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_project"]
+    target_label  = "projeto"
+  }
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_project"]
+    regex         = "tpost-prod"
+    target_label  = "ambiente"
+    replacement   = "producao"
+  }
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_project"]
+    regex         = "tpost-homolog"
+    target_label  = "ambiente"
+    replacement   = "homolog"
+  }
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_project"]
+    regex         = "caddy|observabilidade"
+    target_label  = "ambiente"
+    replacement   = "infra"
+  }
+}
+
+loki.source.docker "containers" {
+  host          = "unix:///var/run/docker.sock"
+  targets       = discovery.docker.containers.targets
+  relabel_rules = discovery.relabel.containers.rules
+  forward_to    = [loki.process.tpost.receiver]
+}
+
+loki.process "tpost" {
+  // Ruído: o healthcheck do Docker (pg_isready) conecta no banco a cada 15s pelo socket local.
+  // Conexões reais (API, HeidiSQL) vêm por TCP e continuam no log; linhas AUDIT nunca são descartadas.
+  stage.drop {
+    expression          = "client=\\[local\\] LOG:  (connection received|connection authenticated|connection authorized|disconnection)"
+    drop_counter_reason = "healthcheck_banco"
+  }
+
+  // Marca as linhas de auditoria do banco (pgaudit) e os acessos do Caddy para filtrar fácil no Grafana.
+  stage.match {
+    selector = "{servico=\"db\"} |= \"AUDIT:\""
+    stage.static_labels {
+      values = { tipo = "auditoria_banco" }
+    }
+  }
+
+  stage.match {
+    selector = "{servico=\"caddy\"} |= \"handled request\""
+    stage.static_labels {
+      values = { tipo = "acesso" }
+    }
+  }
+
+  forward_to = [loki.write.local.receiver]
+}
+
+loki.write "local" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}
