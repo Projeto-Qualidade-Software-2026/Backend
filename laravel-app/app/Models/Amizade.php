@@ -2,10 +2,15 @@
     namespace App\Models;
 
     use Illuminate\Database\Eloquent\Model;
+    use OwenIt\Auditing\Auditable as AuditableTrait;
+    use OwenIt\Auditing\Contracts\Auditable;
     use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-    class Amizade extends Model
+    class Amizade extends Model implements Auditable
     {
+        // Auditoria: cada create/update/delete gera um registro na tabela audits.
+        use AuditableTrait;
+
         // Define os campos que podem ser preenchidos.
         protected $fillable = [
             'solicitante_id',

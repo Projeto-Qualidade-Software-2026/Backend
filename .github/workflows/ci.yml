@@ -8,10 +8,15 @@ on:
   pull_request:
     branches: [main, develop]
 
-# Um push novo na mesma branch cancela a execução anterior, que ficou obsoleta.
+# Em PR, um push novo cancela a execução anterior (obsoleta).
+# Em main/develop NÃO cancela: um deploy pela metade é pior que esperar o anterior terminar.
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# Menor privilégio: o token do workflow só lê o código.
+permissions:
+  contents: read
 
 # A API (Laravel) fica em laravel-app/. A raiz do repositório tem só o esqueleto antigo.
 defaults:
@@ -127,3 +132,34 @@ jobs:
             echo "::error title=Segredo versionado::Arquivo .env commitado. Remova-o do repositório."
             exit 1
           fi
+
+  # Só roda em push (merge) na develop ou na main, e só se os 3 jobs acima passarem.
+  # develop -> environment "homolog" (automático) | main -> "production" (espera aprovação).
+  deploy:
+    name: Deploy
+    needs: [qualidade, testes, seguranca]
+    if: github.event_name == 'push' && (github.ref_name == 'main' || github.ref_name == 'develop')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: ${{ github.ref_name == 'main' && 'production' || 'homolog' }}
+      url: ${{ vars.APP_URL }}
+    concurrency:
+      group: deploy-api-${{ github.ref_name }}
+      cancel-in-progress: false
+    env:
+      FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+      FLY_APP: ${{ vars.FLY_APP }}
+      APP_URL: ${{ vars.APP_URL }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: superfly/flyctl-actions/setup-flyctl@master
+
+      # Usa o fly.toml de laravel-app/; o app e a URL vêm do environment.
+      # O release_command do fly.toml roda as migrations antes de liberar a versão.
+      - name: Deploy no Fly.io
+        run: flyctl deploy --remote-only --app "$FLY_APP" --env APP_URL="$APP_URL"
+
+      - name: Smoke test (/api/health)
+        run: curl -fsS --retry 6 --retry-delay 10 --retry-all-errors "$APP_URL/api/health"
