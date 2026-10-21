@@ -69,6 +69,15 @@ services:
       SESSION_DRIVER: database
       QUEUE_CONNECTION: sync
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    # A imagem base do FrankenPHP traz um healthcheck que consulta a porta de admin
+    # do Caddy (2019), desligada no modo php-server: o container ficava "unhealthy"
+    # mesmo funcionando. Aqui a saúde é a da própria API.
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
     depends_on:
       db:
         condition: service_healthy
