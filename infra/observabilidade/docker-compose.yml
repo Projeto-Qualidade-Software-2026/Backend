@@ -1,0 +1,160 @@
+# Observabilidade do TPost (requisitos 4 e 5): métricas, logs, auditoria e alertas.
+#
+#   Prometheus  <- node-exporter (VM), cAdvisor (cada container), blackbox (sites e APIs por HTTPS)
+#   Loki        <- Alloy (logs de TODOS os containers: Caddy, APIs, bancos com pgaudit, fronts)
+#   Grafana     -> painel "TPost — Visão geral" + alertas, em https://grafana.tpost.com.br
+#
+# Nada aqui publica porta na VM: o único acesso de fora é o Grafana, pelo Caddy (HTTPS + login).
+# Os arquivos de configuração são montados como PASTAS para o pipeline de infra poder
+# atualizá-los sem recriar os containers. O .env (senhas) fica só na VM.
+
+services:
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=15d
+      - --storage.tsdb.retention.size=5GB
+      - --web.enable-lifecycle
+    volumes:
+      - ./prometheus:/etc/prometheus:ro
+      - prometheus_data:/prometheus
+    mem_limit: 1g
+    restart: unless-stopped
+    networks: [obs]
+
+  # Métricas da VM: CPU, memória, disco, rede.
+  node-exporter:
+    image: prom/node-exporter:v1.9.1
+    command:
+      - --path.rootfs=/host
+    pid: host
+    volumes:
+      - /:/host:ro,rslave
+    mem_limit: 128m
+    restart: unless-stopped
+    networks: [obs]
+
+  # Métricas por container (CPU, memória, rede), com o projeto/serviço do Compose como rótulo.
+  cadvisor:
+    image: gcr.io/cadvisor/cadvisor:v0.55.1
+    command:
+      - --docker_only=true
+      - --housekeeping_interval=30s
+      - --store_container_labels=false
+      - --whitelisted_container_labels=com.docker.compose.project,com.docker.compose.service
+      - --disable_metrics=advtcp,cpu_topology,cpuset,hugetlb,memory_numa,percpu,process,referenced_memory,resctrl,sched,tcp,udp
+    privileged: true
+    devices:
+      - /dev/kmsg
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      # Docker 29 usa o containerd para guardar imagens: o cAdvisor precisa do socket dele.
+      - /run/containerd:/run/containerd:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+      - /dev/disk/:/dev/disk:ro
+    mem_limit: 384m
+    restart: unless-stopped
+    networks: [obs]
+
+  # Sonda HTTP(S): testa os endereços públicos passando pelo Caddy, com o certificado real.
+  # extra_hosts aponta os domínios para a própria VM (sem sair para a internet).
+  blackbox:
+    image: prom/blackbox-exporter:v0.27.0
+    command:
+      - --config.file=/etc/blackbox/blackbox.yml
+    volumes:
+      - ./blackbox:/etc/blackbox:ro
+    extra_hosts:
+      - "tpost.com.br:host-gateway"
+      - "homolog.tpost.com.br:host-gateway"
+      - "m.tpost.com.br:host-gateway"
+      - "m.homolog.tpost.com.br:host-gateway"
+    mem_limit: 64m
+    restart: unless-stopped
+    networks: [obs]
+
+  loki:
+    image: grafana/loki:3.5.5
+    command:
+      - -config.file=/etc/loki/loki.yml
+    volumes:
+      - ./loki:/etc/loki:ro
+      - loki_data:/loki
+    mem_limit: 1g
+    restart: unless-stopped
+    networks: [obs]
+
+  # Coletor de logs: lê os logs de todos os containers pelo Docker e envia ao Loki,
+  # rotulando por ambiente (producao/homolog) e serviço, e descartando o ruído do healthcheck.
+  alloy:
+    image: grafana/alloy:v1.10.2
+    command:
+      - run
+      - --storage.path=/var/lib/alloy/data
+      - --disable-reporting
+      - --server.http.listen-addr=0.0.0.0:12345
+      - /etc/alloy/config.alloy
+    volumes:
+      - ./alloy:/etc/alloy:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - alloy_data:/var/lib/alloy/data
+    depends_on: [loki]
+    mem_limit: 256m
+    restart: unless-stopped
+    networks: [obs]
+
+  grafana:
+    image: grafana/grafana:12.2.1
+    environment:
+      GF_SERVER_ROOT_URL: https://${GRAFANA_HOST:?defina GRAFANA_HOST no .env}
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?defina GRAFANA_ADMIN_PASSWORD no .env}
+      GF_SECURITY_COOKIE_SECURE: "true"
+      GF_SECURITY_DISABLE_GRAVATAR: "true"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+      GF_LOG_LEVEL: warn
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/tpost-visao-geral.json
+      # Senhas dos usuários SÓ-LEITURA dos bancos (leem a tabela audits), usadas no provisioning.
+      GRAFANA_DB_PROD_PASSWORD: ${GRAFANA_DB_PROD_PASSWORD:?defina no .env}
+      GRAFANA_DB_HOMOLOG_PASSWORD: ${GRAFANA_DB_HOMOLOG_PASSWORD:?defina no .env}
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
+    depends_on: [prometheus, loki]
+    mem_limit: 512m
+    restart: unless-stopped
+    networks:
+      obs: {}
+      edge:
+        aliases: [grafana]
+      prod_interna: {}
+      homolog_interna: {}
+
+networks:
+  obs: {}
+  # Rede do Caddy: só o Grafana entra nela.
+  edge:
+    external: true
+    name: tpost-edge
+  # Redes internas dos ambientes: o Grafana lê a tabela audits com usuário só-leitura.
+  prod_interna:
+    external: true
+    name: tpost-prod_interna
+  homolog_interna:
+    external: true
+    name: tpost-homolog_interna
+
+volumes:
+  prometheus_data: {}
+  loki_data: {}
+  alloy_data: {}
+  grafana_data: {}

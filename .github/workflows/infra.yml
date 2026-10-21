@@ -1,0 +1,119 @@
+name: Infra
+
+# Publica na VM a configuração compartilhada pelos dois ambientes: Caddy (proxy/HTTPS)
+# e a stack de observabilidade (Prometheus, Loki, Alloy, Grafana).
+# Como afeta produção e homologação ao mesmo tempo, só roda a partir da main e usa o
+# environment "production" (com aprovação). Os .env com senhas ficam só na VM.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'infra/caddy/**'
+      - 'infra/observabilidade/**'
+      - '.github/workflows/infra.yml'
+  pull_request:
+    paths:
+      - 'infra/caddy/**'
+      - 'infra/observabilidade/**'
+      - '.github/workflows/infra.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: infra-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # Valida tudo com as mesmas imagens usadas na VM, antes de qualquer coisa chegar lá.
+  validar:
+    name: Validar configuração
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: docker compose (observabilidade e Caddy)
+        env:
+          GRAFANA_HOST: grafana.exemplo.invalid
+          GRAFANA_ADMIN_PASSWORD: validacao
+          GRAFANA_DB_PROD_PASSWORD: validacao
+          GRAFANA_DB_HOMOLOG_PASSWORD: validacao
+        run: |
+          docker compose -f infra/observabilidade/docker-compose.yml config --quiet
+          touch infra/caddy/.env
+          docker compose -f infra/caddy/docker-compose.yml config --quiet
+
+      - name: Caddyfile
+        run: |
+          docker run --rm -v "$PWD/infra/caddy/Caddyfile:/etc/caddy/Caddyfile:ro" \
+            -e PROD_HOST=exemplo.invalid -e HOMOLOG_HOST=homolog.exemplo.invalid \
+            -e PROD_MOBILE_HOST=m.exemplo.invalid -e HOMOLOG_MOBILE_HOST=m.homolog.exemplo.invalid \
+            -e GRAFANA_HOST=grafana.exemplo.invalid \
+            caddy:2 caddy validate --config /etc/caddy/Caddyfile
+
+      - name: Prometheus (promtool)
+        run: |
+          docker run --rm -v "$PWD/infra/observabilidade/prometheus:/etc/prometheus:ro" \
+            --entrypoint promtool prom/prometheus:v3.5.0 check config /etc/prometheus/prometheus.yml
+
+      - name: Loki
+        run: |
+          docker run --rm -v "$PWD/infra/observabilidade/loki:/etc/loki:ro" \
+            grafana/loki:3.5.5 -config.file=/etc/loki/loki.yml -verify-config
+
+      - name: Alloy
+        run: |
+          docker run --rm -v "$PWD/infra/observabilidade/alloy:/etc/alloy:ro" \
+            grafana/alloy:v1.10.2 fmt /etc/alloy/config.alloy > /dev/null
+
+      - name: Painel do Grafana (JSON válido)
+        run: |
+          for f in infra/observabilidade/grafana/dashboards/*.json; do
+            python3 -m json.tool "$f" > /dev/null && echo "ok: $f"
+          done
+
+  publicar:
+    name: Publicar na VM
+    needs: validar
+    if: github.event_name != 'pull_request' && github.ref_name == 'main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: production
+      url: https://grafana.tpost.com.br
+    env:
+      SSH_HOST: ${{ vars.SSH_HOST }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Configurar SSH
+        env:
+          SSH_KEY: ${{ secrets.SSH_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+
+      # Caddyfile é escrito no lugar (mesmo arquivo), porque o container o monta direto.
+      - name: Atualizar Caddy
+        run: |
+          ssh "deploy@$SSH_HOST" "cat > /srv/tpost/caddy/Caddyfile" < infra/caddy/Caddyfile
+          scp infra/caddy/docker-compose.yml "deploy@$SSH_HOST:/srv/tpost/caddy/docker-compose.yml"
+          ssh "deploy@$SSH_HOST" "set -e; cd /srv/tpost/caddy
+            docker compose up -d
+            docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile"
+
+      - name: Atualizar observabilidade
+        run: |
+          tar czf - -C infra/observabilidade . | ssh "deploy@$SSH_HOST" "tar xzf - -C /srv/tpost/observabilidade"
+          ssh "deploy@$SSH_HOST" "set -e; cd /srv/tpost/observabilidade
+            docker compose pull -q
+            docker compose up -d --remove-orphans
+            docker compose restart prometheus blackbox loki alloy grafana"
+
+      - name: Smoke test
+        run: curl -fsS --retry 10 --retry-delay 6 --retry-all-errors -o /dev/null -w "%{http_code} %{url_effective}\n" "https://grafana.tpost.com.br/api/health"

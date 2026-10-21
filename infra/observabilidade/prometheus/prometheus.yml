@@ -1,0 +1,58 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+  external_labels:
+    projeto: tpost
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
+
+  # VM: CPU, memória, disco, rede.
+  - job_name: node
+    static_configs:
+      - targets: ["node-exporter:9100"]
+        labels:
+          host: tpost-vm
+
+  # Containers: CPU, memória e rede de cada um.
+  - job_name: cadvisor
+    scrape_interval: 30s
+    static_configs:
+      - targets: ["cadvisor:8080"]
+    metric_relabel_configs:
+      # Rótulo "ambiente" a partir do projeto do Compose (tpost-prod / tpost-homolog).
+      - source_labels: [container_label_com_docker_compose_project]
+        regex: tpost-prod
+        target_label: ambiente
+        replacement: producao
+      - source_labels: [container_label_com_docker_compose_project]
+        regex: tpost-homolog
+        target_label: ambiente
+        replacement: homolog
+      - source_labels: [container_label_com_docker_compose_service]
+        target_label: servico
+
+  # Disponibilidade: sonda HTTPS dos endereços públicos (lista em alvos-http.yml).
+  - job_name: blackbox
+    metrics_path: /probe
+    params:
+      module: [http_2xx]
+    file_sd_configs:
+      - files: ["/etc/prometheus/alvos-http.yml"]
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: blackbox:9115
+
+  - job_name: loki
+    static_configs:
+      - targets: ["loki:3100"]
+
+  - job_name: alloy
+    static_configs:
+      - targets: ["alloy:12345"]
