@@ -5,19 +5,20 @@
 set -euo pipefail
 
 # ---- Endereços --------------------------------------------------------------
-# Sem domínio ainda: usa sslip.io (resolve para o IP embutido no nome).
-# Com o domínio pronto, troque DOMINIO e rode só o bloco "Caddy" de novo.
-IP_TRACO="20-226-123-158"
-DOMINIO="${DOMINIO:-$IP_TRACO.sslip.io}"
+# Os registros A do domínio (@, homolog, m, m.homolog, grafana) precisam apontar para a VM
+# ANTES de rodar: o Caddy pede os certificados HTTPS logo que sobe.
+# Sem domínio, dá para usar DOMINIO=<ip-com-traços>.sslip.io (ex.: 20-226-123-158.sslip.io).
+DOMINIO="${DOMINIO:-tpost.com.br}"
 PROD_HOST="$DOMINIO"
 HOMOLOG_HOST="homolog.$DOMINIO"
 PROD_MOBILE_HOST="m.$DOMINIO"
 HOMOLOG_MOBILE_HOST="m.homolog.$DOMINIO"
+GRAFANA_HOST="grafana.$DOMINIO"
 REGISTRY="ghcr.io/projeto-qualidade-software-2026"
 BASE=/srv/tpost
 
 docker network inspect tpost-edge >/dev/null 2>&1 || docker network create tpost-edge
-mkdir -p "$BASE/prod" "$BASE/homolog" "$BASE/caddy"
+mkdir -p "$BASE/prod" "$BASE/homolog" "$BASE/caddy" "$BASE/observabilidade"
 
 # ---- .env de cada ambiente (só cria se não existir) -------------------------
 criar_env() {
@@ -86,7 +87,7 @@ services:
       - db_data:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U tpost -d tpost"]
-      interval: 5s
+      interval: 15s
       timeout: 5s
       retries: 10
     restart: unless-stopped
@@ -114,6 +115,15 @@ services:
       SESSION_DRIVER: database
       QUEUE_CONNECTION: sync
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    # A imagem base do FrankenPHP traz um healthcheck que consulta a porta de admin
+    # do Caddy (2019), desligada no modo php-server: o container ficava "unhealthy"
+    # mesmo funcionando. Aqui a saúde é a da própria API.
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
     depends_on:
       db:
         condition: service_healthy
@@ -202,6 +212,12 @@ cat > "$BASE/caddy/Caddyfile" <<'CADDYFILE'
 	import comum
 	reverse_proxy homolog-mobile:8080
 }
+
+# Grafana (observabilidade): login obrigatório, sem cadastro aberto.
+{$GRAFANA_HOST} {
+	import comum
+	reverse_proxy grafana:3000
+}
 CADDYFILE
 cat > "$BASE/caddy/docker-compose.yml" <<'COMPOSE_CADDY'
 # Caddy: único container com portas abertas na VM (80 e 443).
@@ -237,6 +253,7 @@ PROD_HOST=$PROD_HOST
 HOMOLOG_HOST=$HOMOLOG_HOST
 PROD_MOBILE_HOST=$PROD_MOBILE_HOST
 HOMOLOG_MOBILE_HOST=$HOMOLOG_MOBILE_HOST
+GRAFANA_HOST=$GRAFANA_HOST
 EOF
 
 chown -R deploy:deploy "$BASE"
@@ -251,4 +268,5 @@ echo "  produção:          https://$PROD_HOST"
 echo "  homologação:       https://$HOMOLOG_HOST"
 echo "  mobile (prod):     https://$PROD_MOBILE_HOST"
 echo "  mobile (homolog):  https://$HOMOLOG_MOBILE_HOST"
-echo "Bootstrap do TPost concluído."
+echo "  grafana:           https://$GRAFANA_HOST (depois de preparar a observabilidade)"
+echo "Bootstrap do TPost concluído. Próximo passo: infra/observabilidade/preparar-vm.sh"

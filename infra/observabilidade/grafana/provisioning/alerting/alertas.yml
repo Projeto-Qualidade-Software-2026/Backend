@@ -1,0 +1,92 @@
+apiVersion: 1
+
+groups:
+  - orgId: 1
+    name: TPost
+    folder: TPost
+    interval: 30s
+    rules:
+      # Dispara quando /api/health de produção ou de homologação para de responder 2xx por 1 minuto.
+      - uid: tpost-api-fora-do-ar
+        title: API fora do ar
+        condition: C
+        for: 1m
+        noDataState: Alerting
+        execErrState: Error
+        labels:
+          severidade: critica
+        annotations:
+          summary: "API de {{ $$labels.ambiente }} fora do ar"
+          description: "A sonda em {{ $$labels.instance }} não recebe resposta 2xx há mais de 1 minuto."
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: { from: 300, to: 0 }
+            model:
+              refId: A
+              expr: min by (ambiente, instance) (probe_success{job="blackbox", tipo="api"})
+              instant: true
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: lt, params: [1] }
+
+      # Dispara quando a CPU média da VM passa de 80% por 5 minutos.
+      - uid: tpost-cpu-alta
+        title: CPU da VM acima de 80%
+        condition: C
+        for: 5m
+        noDataState: NoData
+        execErrState: Error
+        labels:
+          severidade: aviso
+        annotations:
+          summary: "CPU da VM em {{ $$values.A.Value | printf \"%.0f\" }}%"
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: { from: 600, to: 0 }
+            model:
+              refId: A
+              expr: 100 * (1 - avg(rate(node_cpu_seconds_total{mode="idle"}[5m])))
+              instant: true
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [80] }
+
+      # Dispara quando o disco da VM passa de 85% de uso.
+      - uid: tpost-disco-cheio
+        title: Disco da VM acima de 85%
+        condition: C
+        for: 5m
+        noDataState: NoData
+        execErrState: Error
+        labels:
+          severidade: aviso
+        annotations:
+          summary: "Disco da VM em {{ $$values.A.Value | printf \"%.0f\" }}%"
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: { from: 600, to: 0 }
+            model:
+              refId: A
+              expr: 100 * (1 - node_filesystem_avail_bytes{mountpoint="/", fstype!~"tmpfs|overlay"} / node_filesystem_size_bytes{mountpoint="/", fstype!~"tmpfs|overlay"})
+              instant: true
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [85] }
