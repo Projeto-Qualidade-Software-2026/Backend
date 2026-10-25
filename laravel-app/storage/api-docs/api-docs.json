@@ -139,6 +139,129 @@
                 ]
             }
         },
+        "/conversas": {
+            "get": {
+                "tags": [
+                    "Mensagens"
+                ],
+                "summary": "Listar minhas conversas",
+                "description": "Uma conversa por pessoa, com a última mensagem e quantas não foram lidas. A mais recente vem primeiro.",
+                "operationId": "9ee7e707e049e2cd2dffe78165178787",
+                "responses": {
+                    "200": {
+                        "description": "Conversas listadas com sucesso"
+                    },
+                    "401": {
+                        "description": "Usuário não autenticado"
+                    }
+                },
+                "security": [
+                    {
+                        "tokenAutenticacao": []
+                    }
+                ]
+            }
+        },
+        "/conversas/{id}": {
+            "get": {
+                "tags": [
+                    "Mensagens"
+                ],
+                "summary": "Abrir a conversa com um usuário",
+                "description": "O {id} é o do outro usuário. 30 mensagens por página, das mais recentes para as mais antigas (o app inverte para mostrar). Abrir a conversa marca como lidas as mensagens recebidas.",
+                "operationId": "3be8be2535eb66686dbed757487150c6",
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "example": 2
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Mensagens listadas com sucesso"
+                    },
+                    "401": {
+                        "description": "Usuário não autenticado"
+                    },
+                    "404": {
+                        "description": "Usuário não encontrado"
+                    }
+                },
+                "security": [
+                    {
+                        "tokenAutenticacao": []
+                    }
+                ]
+            }
+        },
+        "/conversas/{id}/mensagens": {
+            "post": {
+                "tags": [
+                    "Mensagens"
+                ],
+                "summary": "Enviar mensagem para um amigo",
+                "operationId": "8b336f940084fd8955780711763f6ec0",
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "example": 2
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "multipart/form-data": {
+                            "schema": {
+                                "properties": {
+                                    "conteudo": {
+                                        "type": "string",
+                                        "example": "Vamos estudar às 14h?",
+                                        "maxLength": 1000
+                                    },
+                                    "imagem": {
+                                        "type": "string",
+                                        "format": "binary"
+                                    }
+                                },
+                                "type": "object"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "201": {
+                        "description": "Mensagem enviada com sucesso"
+                    },
+                    "401": {
+                        "description": "Usuário não autenticado"
+                    },
+                    "403": {
+                        "description": "Só é possível conversar com amigos"
+                    },
+                    "404": {
+                        "description": "Usuário não encontrado"
+                    },
+                    "422": {
+                        "description": "Dados inválidos"
+                    }
+                },
+                "security": [
+                    {
+                        "tokenAutenticacao": []
+                    }
+                ]
+            }
+        },
         "/feed": {
             "get": {
                 "tags": [
@@ -152,6 +275,83 @@
                     },
                     "401": {
                         "description": "Usuário não autenticado"
+                    }
+                },
+                "security": [
+                    {
+                        "tokenAutenticacao": []
+                    }
+                ]
+            }
+        },
+        "/publicacoes/{id}": {
+            "get": {
+                "tags": [
+                    "Publicações"
+                ],
+                "summary": "Abrir uma publicação",
+                "operationId": "c8680246c4e7794e05712161fdd62e62",
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "example": 1
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Publicação encontrada"
+                    },
+                    "401": {
+                        "description": "Usuário não autenticado"
+                    },
+                    "403": {
+                        "description": "Publicação de quem não é amigo"
+                    },
+                    "404": {
+                        "description": "Publicação não encontrada"
+                    }
+                },
+                "security": [
+                    {
+                        "tokenAutenticacao": []
+                    }
+                ]
+            },
+            "delete": {
+                "tags": [
+                    "Publicações"
+                ],
+                "summary": "Apagar uma publicação",
+                "description": "Só o autor apaga. Curtidas, comentários, repostagens e notificações da publicação vão junto, e a imagem ou o vídeo é removido do armazenamento.",
+                "operationId": "c61d76760d8875f24e0a2c87d78a7943",
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "example": 1
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Publicação apagada"
+                    },
+                    "401": {
+                        "description": "Usuário não autenticado"
+                    },
+                    "403": {
+                        "description": "Publicação de outro usuário"
+                    },
+                    "404": {
+                        "description": "Publicação não encontrada"
                     }
                 },
                 "security": [
@@ -183,6 +383,12 @@
                                         "maxLength": 280
                                     },
                                     "imagem": {
+                                        "description": "JPG, PNG ou WEBP de até 5 MB. Não pode ser enviada junto com vídeo.",
+                                        "type": "string",
+                                        "format": "binary"
+                                    },
+                                    "video": {
+                                        "description": "MP4, WEBM ou MOV de até 50 MB. Não pode ser enviado junto com imagem.",
                                         "type": "string",
                                         "format": "binary"
                                     }
@@ -336,6 +542,77 @@
                 ]
             }
         },
+        "/publicacoes/{id}/curtida": {
+            "put": {
+                "tags": [
+                    "Interações"
+                ],
+                "summary": "Curtir uma publicação (idempotente)",
+                "description": "Curtir de novo não desfaz: clique duplo ou reenvio não mudam a contagem. Devolve o total de curtidas.",
+                "operationId": "7367155ba36d65c196ae6bd7e12961a5",
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "example": 1
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Publicação curtida"
+                    },
+                    "401": {
+                        "description": "Usuário não autenticado"
+                    },
+                    "404": {
+                        "description": "Publicação não encontrada"
+                    }
+                },
+                "security": [
+                    {
+                        "tokenAutenticacao": []
+                    }
+                ]
+            },
+            "delete": {
+                "tags": [
+                    "Interações"
+                ],
+                "summary": "Remover a curtida de uma publicação (idempotente)",
+                "operationId": "d08f04c72a96b1c9f7485c060a932fa4",
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "example": 1
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Curtida removida"
+                    },
+                    "401": {
+                        "description": "Usuário não autenticado"
+                    },
+                    "404": {
+                        "description": "Publicação não encontrada"
+                    }
+                },
+                "security": [
+                    {
+                        "tokenAutenticacao": []
+                    }
+                ]
+            }
+        },
         "/publicacoes/{id}/repostar": {
             "post": {
                 "tags": [
@@ -363,6 +640,110 @@
                     },
                     "404": {
                         "description": "Publicação não encontrada"
+                    }
+                },
+                "security": [
+                    {
+                        "tokenAutenticacao": []
+                    }
+                ]
+            }
+        },
+        "/noticias": {
+            "get": {
+                "tags": [
+                    "Notícias"
+                ],
+                "summary": "Listar as notícias da Toledo",
+                "description": "Mais recentes primeiro, 10 por página.",
+                "operationId": "2786d9d7b4dded634a01dfd4391154d0",
+                "responses": {
+                    "200": {
+                        "description": "Notícias listadas com sucesso"
+                    },
+                    "401": {
+                        "description": "Usuário não autenticado"
+                    }
+                },
+                "security": [
+                    {
+                        "tokenAutenticacao": []
+                    }
+                ]
+            }
+        },
+        "/notificacoes": {
+            "get": {
+                "tags": [
+                    "Notificações"
+                ],
+                "summary": "Listar minhas notificações",
+                "description": "As 50 mais recentes, com o total de não lidas (contador do sino).",
+                "operationId": "8b56390495faa9c8345b882fcec682c3",
+                "responses": {
+                    "200": {
+                        "description": "Notificações listadas com sucesso"
+                    },
+                    "401": {
+                        "description": "Usuário não autenticado"
+                    }
+                },
+                "security": [
+                    {
+                        "tokenAutenticacao": []
+                    }
+                ]
+            }
+        },
+        "/notificacoes/{id}/lida": {
+            "post": {
+                "tags": [
+                    "Notificações"
+                ],
+                "summary": "Marcar uma notificação como lida",
+                "operationId": "58d1c4e29d5e0058f30e104ad39ac1ef",
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "example": 1
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Notificação marcada como lida"
+                    },
+                    "401": {
+                        "description": "Usuário não autenticado"
+                    },
+                    "404": {
+                        "description": "Notificação não encontrada"
+                    }
+                },
+                "security": [
+                    {
+                        "tokenAutenticacao": []
+                    }
+                ]
+            }
+        },
+        "/notificacoes/lidas": {
+            "post": {
+                "tags": [
+                    "Notificações"
+                ],
+                "summary": "Marcar todas as notificações como lidas",
+                "operationId": "081203e40a80d11252fd7782efb820c7",
+                "responses": {
+                    "200": {
+                        "description": "Notificações marcadas como lidas"
+                    },
+                    "401": {
+                        "description": "Usuário não autenticado"
                     }
                 },
                 "security": [
@@ -412,6 +793,21 @@
                                     "identificador_publico": {
                                         "type": "string",
                                         "example": "pedro123"
+                                    },
+                                    "curso": {
+                                        "type": "string",
+                                        "example": "Direito",
+                                        "maxLength": 100
+                                    },
+                                    "ano": {
+                                        "type": "string",
+                                        "example": "4º Ano",
+                                        "maxLength": 50
+                                    },
+                                    "bio": {
+                                        "type": "string",
+                                        "example": "Monitor de cálculo.",
+                                        "maxLength": 160
                                     }
                                 },
                                 "type": "object"
@@ -428,6 +824,189 @@
                     },
                     "422": {
                         "description": "Dados inválidos"
+                    }
+                },
+                "security": [
+                    {
+                        "tokenAutenticacao": []
+                    }
+                ]
+            }
+        },
+        "/perfil/foto": {
+            "post": {
+                "tags": [
+                    "Perfil"
+                ],
+                "summary": "Trocar a foto de perfil",
+                "operationId": "22b371e7a8533dd6ffd069fa8ba5cea1",
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "multipart/form-data": {
+                            "schema": {
+                                "required": [
+                                    "foto"
+                                ],
+                                "properties": {
+                                    "foto": {
+                                        "type": "string",
+                                        "format": "binary"
+                                    }
+                                },
+                                "type": "object"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "Foto atualizada com sucesso"
+                    },
+                    "401": {
+                        "description": "Usuário não autenticado"
+                    },
+                    "422": {
+                        "description": "Arquivo inválido"
+                    }
+                },
+                "security": [
+                    {
+                        "tokenAutenticacao": []
+                    }
+                ]
+            }
+        },
+        "/usuarios": {
+            "get": {
+                "tags": [
+                    "Usuários"
+                ],
+                "summary": "Buscar usuários pelo @ ou pelo nome",
+                "description": "Aceita o termo com ou sem o @. Quem tem o @ exatamente igual vem primeiro, depois quem começa com o termo. 20 por página.",
+                "operationId": "0f6696a5df6e17321d0c8c08f0986b01",
+                "parameters": [
+                    {
+                        "name": "busca",
+                        "in": "query",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "maxLength": 100,
+                            "minLength": 1
+                        },
+                        "example": "@pedro"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Usuários encontrados"
+                    },
+                    "401": {
+                        "description": "Usuário não autenticado"
+                    },
+                    "422": {
+                        "description": "Termo de busca inválido"
+                    }
+                },
+                "security": [
+                    {
+                        "tokenAutenticacao": []
+                    }
+                ]
+            }
+        },
+        "/usuarios/sugestoes": {
+            "get": {
+                "tags": [
+                    "Usuários"
+                ],
+                "summary": "Sugestões de pessoas para adicionar",
+                "description": "Até 3 pessoas sem nenhuma amizade ou solicitação com quem está logado, as que entraram mais recentemente primeiro.",
+                "operationId": "cd366fda0cfa34b6dfbac84ed0211204",
+                "responses": {
+                    "200": {
+                        "description": "Sugestões listadas com sucesso"
+                    },
+                    "401": {
+                        "description": "Usuário não autenticado"
+                    }
+                },
+                "security": [
+                    {
+                        "tokenAutenticacao": []
+                    }
+                ]
+            }
+        },
+        "/usuarios/{identificador}": {
+            "get": {
+                "tags": [
+                    "Usuários"
+                ],
+                "summary": "Consultar o perfil de um usuário",
+                "description": "Inclui a relação de amizade com quem está vendo: nenhuma, pendente_enviada, pendente_recebida, aceita ou eu_mesmo.",
+                "operationId": "1863e4c518ab723d2d0214b1d3d7ea47",
+                "parameters": [
+                    {
+                        "name": "identificador",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        },
+                        "example": "pedro123"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Perfil encontrado"
+                    },
+                    "401": {
+                        "description": "Usuário não autenticado"
+                    },
+                    "404": {
+                        "description": "Usuário não encontrado"
+                    }
+                },
+                "security": [
+                    {
+                        "tokenAutenticacao": []
+                    }
+                ]
+            }
+        },
+        "/usuarios/{identificador}/publicacoes": {
+            "get": {
+                "tags": [
+                    "Usuários"
+                ],
+                "summary": "Listar as publicações de um usuário",
+                "description": "Mesma regra do feed: só o próprio usuário e os amigos aceitos veem as publicações.",
+                "operationId": "845ae7db3af373c5a83c1cb5f699106a",
+                "parameters": [
+                    {
+                        "name": "identificador",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        },
+                        "example": "pedro123"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Publicações listadas com sucesso"
+                    },
+                    "401": {
+                        "description": "Usuário não autenticado"
+                    },
+                    "403": {
+                        "description": "Usuário não é amigo"
+                    },
+                    "404": {
+                        "description": "Usuário não encontrado"
                     }
                 },
                 "security": [
@@ -453,6 +1032,10 @@
             "description": "Autenticação"
         },
         {
+            "name": "Mensagens",
+            "description": "Mensagens"
+        },
+        {
             "name": "Publicações",
             "description": "Publicações"
         },
@@ -465,8 +1048,20 @@
             "description": "Interações"
         },
         {
+            "name": "Notícias",
+            "description": "Notícias"
+        },
+        {
+            "name": "Notificações",
+            "description": "Notificações"
+        },
+        {
             "name": "Perfil",
             "description": "Perfil"
+        },
+        {
+            "name": "Usuários",
+            "description": "Usuários"
         }
     ]
 }

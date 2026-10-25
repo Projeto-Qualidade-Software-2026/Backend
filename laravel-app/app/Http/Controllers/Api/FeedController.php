@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
     use App\Models\Publicacao;
     use Illuminate\Http\JsonResponse;
     use Illuminate\Http\Request;
+    use Illuminate\Support\Facades\Storage;
     use OpenApi\Attributes as OA;
 
     class FeedController extends Controller
@@ -32,37 +33,82 @@ namespace App\Http\Controllers\Api;
             // Obtém o ID do usuário autenticado.
             $usuarioId = $request->user()->id;
 
-            // Busca as amizades aceitas das quais o usuário participa.
-            $amizades = Amizade::where('status', 'aceita')
-                ->where(function ($query) use ($usuarioId) {
-                    $query->where('solicitante_id', $usuarioId)
-                        ->orWhere('destinatario_id', $usuarioId);
-                })
-                ->get();
-
-            // Identifica os IDs dos amigos.
-            $amigosIds = $amizades->map(function ($amizade) use ($usuarioId) {
-                return $amizade->solicitante_id == $usuarioId
-                    ? $amizade->destinatario_id
-                    : $amizade->solicitante_id;
-            });
-
-            // Converte os IDs para uma coleção comum de números inteiros,
-            // adiciona o próprio usuário e remove os IDs duplicados.
-            $idsPermitidos = collect($amigosIds->all())
+            // IDs dos amigos aceitos, mais o próprio usuário, sem duplicados.
+            $idsPermitidos = collect(Amizade::idsDosAmigos($usuarioId))
             ->push($usuarioId)
             ->unique()
             ->values()
             ->all();
 
             // Lista as publicações mais recentes, com contagens das interações.
-            $publicacoes = Publicacao::with('usuario:id,name,identificador_publico')
-                ->withCount(['curtidas', 'comentarios', 'repostagens'])
+            $publicacoes = $this->comDetalhes(Publicacao::query(), $usuarioId)
                 ->whereIn('usuario_id', $idsPermitidos)
                 ->orderByDesc('created_at')
                 ->paginate(20);
 
             return response()->json($publicacoes);
+        }
+
+        // Autor (com curso e foto), contagens das interações e se o usuário já curtiu.
+        public static function comDetalhes($consulta, int $usuarioId)
+        {
+            return $consulta->with(self::AUTOR)
+                ->withCount(['curtidas', 'comentarios', 'repostagens'])
+                ->withExists(['curtidas as curtido_por_mim' => function ($query) use ($usuarioId) {
+                    $query->where('usuario_id', $usuarioId);
+                }]);
+        }
+
+        // Campos do autor enviados junto com publicações e comentários.
+        public const AUTOR = 'usuario:id,name,identificador_publico,curso,avatar';
+
+        #[OA\Get(
+            path: '/publicacoes/{id}',
+            summary: 'Abrir uma publicação',
+            tags: ['Publicações'],
+            security: [['tokenAutenticacao' => []]],
+            parameters: [
+                new OA\Parameter(
+                    name: 'id',
+                    in: 'path',
+                    required: true,
+                    schema: new OA\Schema(type: 'integer'),
+                    example: 1
+                )
+            ],
+            responses: [
+                new OA\Response(
+                    response: 200,
+                    description: 'Publicação encontrada'
+                ),
+                new OA\Response(
+                    response: 401,
+                    description: 'Usuário não autenticado'
+                ),
+                new OA\Response(
+                    response: 403,
+                    description: 'Publicação de quem não é amigo'
+                ),
+                new OA\Response(
+                    response: 404,
+                    description: 'Publicação não encontrada'
+                )
+            ]
+        )]
+
+        // Abre uma publicação, com a mesma regra do feed: do próprio usuário ou de amigos.
+        public function mostrar(Request $request, int $id): JsonResponse
+        {
+            $usuarioId = $request->user()->id;
+            $publicacao = $this->comDetalhes(Publicacao::query(), $usuarioId)->findOrFail($id);
+
+            if (!Amizade::podeVer($usuarioId, $publicacao->usuario_id)) {
+                return response()->json([
+                    'mensagem' => 'Apenas o autor e os amigos dele podem ver esta publicação.',
+                ], 403);
+            }
+
+            return response()->json(['publicacao' => $publicacao]);
         }
 
         #[OA\Post(
@@ -87,7 +133,14 @@ namespace App\Http\Controllers\Api;
                                 new OA\Property(
                                     property: 'imagem',
                                     type: 'string',
-                                    format: 'binary'
+                                    format: 'binary',
+                                    description: 'JPG, PNG ou WEBP de até 5 MB. Não pode ser enviada junto com vídeo.'
+                                ),
+                                new OA\Property(
+                                    property: 'video',
+                                    type: 'string',
+                                    format: 'binary',
+                                    description: 'MP4, WEBM ou MOV de até 50 MB. Não pode ser enviado junto com imagem.'
                                 )
                             ]
                         )
@@ -109,20 +162,34 @@ namespace App\Http\Controllers\Api;
                 )
             ]
         )]
-        // Cria uma publicação com texto e imagem opcional.
+        // Cria uma publicação com texto e, opcionalmente, uma imagem ou um vídeo.
         public function criar(Request $request): JsonResponse
         {
-            $dados = $request->validate([
-                'conteudo' => 'required|string|max:280',
-                'imagem' => 'nullable|image|mimes:jpg,jpeg,png,webp|max:5120',
-            ]);
+            $dados = $request->validate(
+                [
+                    'conteudo' => 'required|string|max:280',
+                    'imagem' => 'nullable|image|mimes:jpg,jpeg,png,webp|max:5120|prohibits:video',
+                    'video' => 'nullable|file|mimetypes:video/mp4,video/webm,video/quicktime|max:51200',
+                ],
+                [
+                    'imagem.prohibits' => 'Envie uma imagem ou um vídeo, não os dois.',
+                    'video.mimetypes' => 'O vídeo deve ser MP4, WEBM ou MOV.',
+                    'video.max' => 'O vídeo não pode ultrapassar 50 MB.',
+                ]
+            );
 
             $caminhoImagem = null;
+            $caminhoVideo = null;
 
-            // Salva a imagem no armazenamento público, se ela for enviada.
+            // Salva a mídia no armazenamento público, se ela for enviada.
             if ($request->hasFile('imagem')) {
                 $caminhoImagem = $request->file('imagem')
                     ->store('publicacoes', 'public');
+            }
+
+            if ($request->hasFile('video')) {
+                $caminhoVideo = $request->file('video')
+                    ->store('publicacoes/videos', 'public');
             }
 
             // Salva a publicação sem chamar a API externa de moderação.
@@ -130,15 +197,79 @@ namespace App\Http\Controllers\Api;
                 'usuario_id' => $request->user()->id,
                 'conteudo' => $dados['conteudo'],
                 'imagem' => $caminhoImagem,
+                'video' => $caminhoVideo,
             ]);
 
-            $publicacao->load('usuario:id,name,identificador_publico');
+            $publicacao->load(self::AUTOR);
             $publicacao->loadCount(['curtidas', 'comentarios', 'repostagens']);
+
+            // Publicação recém-criada ainda não tem curtidas.
+            $publicacao->setAttribute('curtido_por_mim', false);
 
             return response()->json([
                 'mensagem' => 'Publicação criada com sucesso.',
                 'publicacao' => $publicacao,
             ], 201);
+        }
+
+        #[OA\Delete(
+            path: '/publicacoes/{id}',
+            summary: 'Apagar uma publicação',
+            description: 'Só o autor apaga. Curtidas, comentários, repostagens e notificações da publicação vão junto, e a imagem ou o vídeo é removido do armazenamento.',
+            tags: ['Publicações'],
+            security: [['tokenAutenticacao' => []]],
+            parameters: [
+                new OA\Parameter(
+                    name: 'id',
+                    in: 'path',
+                    required: true,
+                    schema: new OA\Schema(type: 'integer'),
+                    example: 1
+                )
+            ],
+            responses: [
+                new OA\Response(
+                    response: 200,
+                    description: 'Publicação apagada'
+                ),
+                new OA\Response(
+                    response: 401,
+                    description: 'Usuário não autenticado'
+                ),
+                new OA\Response(
+                    response: 403,
+                    description: 'Publicação de outro usuário'
+                ),
+                new OA\Response(
+                    response: 404,
+                    description: 'Publicação não encontrada'
+                )
+            ]
+        )]
+
+        // Apaga a publicação do próprio usuário e os arquivos dela.
+        public function apagar(Request $request, int $id): JsonResponse
+        {
+            $publicacao = Publicacao::findOrFail($id);
+
+            if ($publicacao->usuario_id !== $request->user()->id) {
+                return response()->json([
+                    'mensagem' => 'Você só pode apagar as suas publicações.',
+                ], 403);
+            }
+
+            $arquivos = array_filter([$publicacao->imagem, $publicacao->video]);
+
+            // Curtidas, comentários, repostagens e notificações saem em cascata (chaves estrangeiras).
+            $publicacao->delete();
+
+            if ($arquivos) {
+                Storage::disk('public')->delete($arquivos);
+            }
+
+            return response()->json([
+                'mensagem' => 'Publicação apagada.',
+            ], 200);
         }
 
        
@@ -178,7 +309,7 @@ namespace App\Http\Controllers\Api;
             $publicacao = Publicacao::findOrFail($id);
 
             $comentarios = $publicacao->comentarios()
-                ->with('usuario:id,name,identificador_publico')
+                ->with(self::AUTOR)
                 ->orderBy('created_at')
                 ->get();
 

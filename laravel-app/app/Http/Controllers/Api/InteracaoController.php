@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
     use App\Http\Controllers\Controller;
     use App\Models\Comentario;
     use App\Models\Curtida;
+    use App\Models\Notificacao;
     use App\Models\Publicacao;
     use App\Models\Repostagem;
     use Illuminate\Http\JsonResponse;
@@ -67,10 +68,113 @@ namespace App\Http\Controllers\Api;
                 'publicacao_id' => $publicacao->id,
             ]);
 
+            // Avisa o autor da publicação (quem curte o próprio post não é avisado).
+            Notificacao::registrar($publicacao->usuario_id, $usuarioId, 'curtida', $publicacao->id);
+
             return response()->json([
                 'mensagem' => 'Publicação curtida.',
                 'curtida' => true,
             ], 201);
+        }
+
+        #[OA\Put(
+            path: '/publicacoes/{id}/curtida',
+            summary: 'Curtir uma publicação (idempotente)',
+            description: 'Curtir de novo não desfaz: clique duplo ou reenvio não mudam a contagem. Devolve o total de curtidas.',
+            tags: ['Interações'],
+            security: [['tokenAutenticacao' => []]],
+            parameters: [
+                new OA\Parameter(
+                    name: 'id',
+                    in: 'path',
+                    required: true,
+                    schema: new OA\Schema(type: 'integer'),
+                    example: 1
+                )
+            ],
+            responses: [
+                new OA\Response(
+                    response: 200,
+                    description: 'Publicação curtida'
+                ),
+                new OA\Response(
+                    response: 401,
+                    description: 'Usuário não autenticado'
+                ),
+                new OA\Response(
+                    response: 404,
+                    description: 'Publicação não encontrada'
+                )
+            ]
+        )]
+
+        // Marca a curtida (se ainda não existir) e devolve o estado atual.
+        public function marcarCurtida(Request $request, int $id): JsonResponse
+        {
+            $publicacao = Publicacao::findOrFail($id);
+            $usuarioId = $request->user()->id;
+
+            $curtida = Curtida::firstOrCreate([
+                'usuario_id' => $usuarioId,
+                'publicacao_id' => $publicacao->id,
+            ]);
+
+            // Só a primeira curtida avisa o autor.
+            if ($curtida->wasRecentlyCreated) {
+                Notificacao::registrar($publicacao->usuario_id, $usuarioId, 'curtida', $publicacao->id);
+            }
+
+            return response()->json([
+                'mensagem' => 'Publicação curtida.',
+                'curtidas' => $publicacao->curtidas()->count(),
+                'curtido_por_mim' => true,
+            ], 200);
+        }
+
+        #[OA\Delete(
+            path: '/publicacoes/{id}/curtida',
+            summary: 'Remover a curtida de uma publicação (idempotente)',
+            tags: ['Interações'],
+            security: [['tokenAutenticacao' => []]],
+            parameters: [
+                new OA\Parameter(
+                    name: 'id',
+                    in: 'path',
+                    required: true,
+                    schema: new OA\Schema(type: 'integer'),
+                    example: 1
+                )
+            ],
+            responses: [
+                new OA\Response(
+                    response: 200,
+                    description: 'Curtida removida'
+                ),
+                new OA\Response(
+                    response: 401,
+                    description: 'Usuário não autenticado'
+                ),
+                new OA\Response(
+                    response: 404,
+                    description: 'Publicação não encontrada'
+                )
+            ]
+        )]
+
+        // Remove a curtida (se existir) e devolve o estado atual.
+        public function desmarcarCurtida(Request $request, int $id): JsonResponse
+        {
+            $publicacao = Publicacao::findOrFail($id);
+
+            Curtida::where('usuario_id', $request->user()->id)
+                ->where('publicacao_id', $publicacao->id)
+                ->delete();
+
+            return response()->json([
+                'mensagem' => 'Curtida removida.',
+                'curtidas' => $publicacao->curtidas()->count(),
+                'curtido_por_mim' => false,
+            ], 200);
         }
 
         #[OA\Post(
@@ -132,7 +236,9 @@ namespace App\Http\Controllers\Api;
                 'conteudo' => $dados['conteudo'],
             ]);
 
-            $comentario->load('usuario:id,name,identificador_publico');
+            Notificacao::registrar($publicacao->usuario_id, $request->user()->id, 'comentario', $publicacao->id);
+
+            $comentario->load(FeedController::AUTOR);
 
             return response()->json([
                 'mensagem' => 'Comentário criado com sucesso.',

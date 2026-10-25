@@ -102,8 +102,34 @@ class InteracaoTest extends TestCase
         $this->assertDatabaseCount('repostagens', 0);
     }
 
+    public function test_curtida_idempotente_marca_uma_vez_e_devolve_o_total(): void
+    {
+        $url = "/api/publicacoes/{$this->publicacao->id}/curtida";
+
+        $this->putJson($url)->assertOk()->assertJson(['curtidas' => 1, 'curtido_por_mim' => true]);
+        // Clique duplo: continua curtido, sem contar de novo nem avisar de novo.
+        $this->putJson($url)->assertOk()->assertJson(['curtidas' => 1, 'curtido_por_mim' => true]);
+
+        $this->assertDatabaseCount('curtidas', 1);
+        $this->assertDatabaseCount('notificacoes', 1);
+    }
+
+    public function test_remover_curtida_idempotente(): void
+    {
+        $url = "/api/publicacoes/{$this->publicacao->id}/curtida";
+        Curtida::create(['usuario_id' => $this->ana->id, 'publicacao_id' => $this->publicacao->id]);
+        $this->putJson($url)->assertOk()->assertJsonPath('curtidas', 2);
+
+        $this->deleteJson($url)->assertOk()->assertJson(['mensagem' => 'Curtida removida.', 'curtidas' => 1, 'curtido_por_mim' => false]);
+        $this->deleteJson($url)->assertOk()->assertJson(['curtidas' => 1, 'curtido_por_mim' => false]);
+
+        $this->assertDatabaseCount('curtidas', 1);
+    }
+
     public function test_interacoes_em_publicacao_inexistente_respondem_404(): void
     {
+        $this->putJson('/api/publicacoes/999/curtida')->assertNotFound();
+        $this->deleteJson('/api/publicacoes/999/curtida')->assertNotFound();
         $this->postJson('/api/publicacoes/999/curtir')->assertNotFound();
         $this->postJson('/api/publicacoes/999/comentarios', ['conteudo' => 'oi'])->assertNotFound();
         $this->postJson('/api/publicacoes/999/repostar')->assertNotFound();
