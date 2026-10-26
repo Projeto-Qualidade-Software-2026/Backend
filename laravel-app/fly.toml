@@ -17,7 +17,7 @@ primary_region = 'gru'
   CACHE_STORE = 'database'
   SESSION_DRIVER = 'database'
   QUEUE_CONNECTION = 'sync'
-  # Segredos (fly secrets): APP_KEY, DB_URL e, quando houver, ANTHROPIC_API_KEY.
+  # Segredos (fly secrets): APP_KEY, DB_URL e, quando houver, DETECT_API_URL e DETECT_API_KEY.
 
 [http_service]
   internal_port = 8080

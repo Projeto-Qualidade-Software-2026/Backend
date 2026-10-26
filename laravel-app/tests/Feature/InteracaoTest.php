@@ -2,11 +2,13 @@
 
 namespace Tests\Feature;
 
+use App\Models\Comentario;
 use App\Models\Curtida;
 use App\Models\Publicacao;
 use App\Models\Repostagem;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
@@ -102,10 +104,53 @@ class InteracaoTest extends TestCase
         $this->assertDatabaseCount('repostagens', 0);
     }
 
+    public function test_curtida_idempotente_marca_uma_vez_e_devolve_o_total(): void
+    {
+        $url = "/api/publicacoes/{$this->publicacao->id}/curtida";
+
+        $this->putJson($url)->assertOk()->assertJson(['curtidas' => 1, 'curtido_por_mim' => true]);
+        // Clique duplo: continua curtido, sem contar de novo nem avisar de novo.
+        $this->putJson($url)->assertOk()->assertJson(['curtidas' => 1, 'curtido_por_mim' => true]);
+
+        $this->assertDatabaseCount('curtidas', 1);
+        $this->assertDatabaseCount('notificacoes', 1);
+    }
+
+    public function test_remover_curtida_idempotente(): void
+    {
+        $url = "/api/publicacoes/{$this->publicacao->id}/curtida";
+        Curtida::create(['usuario_id' => $this->ana->id, 'publicacao_id' => $this->publicacao->id]);
+        $this->putJson($url)->assertOk()->assertJsonPath('curtidas', 2);
+
+        $this->deleteJson($url)->assertOk()->assertJson(['mensagem' => 'Curtida removida.', 'curtidas' => 1, 'curtido_por_mim' => false]);
+        $this->deleteJson($url)->assertOk()->assertJson(['curtidas' => 1, 'curtido_por_mim' => false]);
+
+        $this->assertDatabaseCount('curtidas', 1);
+    }
+
     public function test_interacoes_em_publicacao_inexistente_respondem_404(): void
     {
+        $this->putJson('/api/publicacoes/999/curtida')->assertNotFound();
+        $this->deleteJson('/api/publicacoes/999/curtida')->assertNotFound();
         $this->postJson('/api/publicacoes/999/curtir')->assertNotFound();
         $this->postJson('/api/publicacoes/999/comentarios', ['conteudo' => 'oi'])->assertNotFound();
         $this->postJson('/api/publicacoes/999/repostar')->assertNotFound();
+    }
+
+    public function test_comentario_bloqueado_pela_moderacao_responde_403_sem_criar_nem_notificar(): void
+    {
+        config(['services.detect.url' => 'http://detect:8000']);
+        Http::fake(['detect:8000/*' => Http::response(['status' => 'blocked', 'label' => 'DISCURSO_ODIO', 'reasons' => []])]);
+
+        $this->postJson("/api/publicacoes/{$this->publicacao->id}/comentarios", ['conteudo' => 'texto ofensivo'])
+            ->assertForbidden()
+            ->assertExactJson([
+                'mensagem' => 'Seu comentário não foi enviado porque viola as regras da comunidade.',
+                'bloqueado' => true,
+                'origem' => 'comentario',
+            ]);
+
+        $this->assertSame(0, Comentario::count());
+        $this->assertDatabaseCount('notificacoes', 0);
     }
 }

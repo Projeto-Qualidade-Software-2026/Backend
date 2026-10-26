@@ -29,6 +29,46 @@
             {
                 return $this->belongsTo(User::class, 'destinatario_id');
             }
+
+            // IDs dos amigos com amizade aceita (em qualquer direção) do usuário.
+            public static function idsDosAmigos(int $usuarioId): array
+            {
+                return self::where('status', 'aceita')
+                    ->where(function ($query) use ($usuarioId) {
+                        $query->where('solicitante_id', $usuarioId)
+                            ->orWhere('destinatario_id', $usuarioId);
+                    })
+                    ->get()
+                    ->map(function ($amizade) use ($usuarioId) {
+                        return $amizade->solicitante_id == $usuarioId
+                            ? $amizade->destinatario_id
+                            : $amizade->solicitante_id;
+                    })
+                    ->values()
+                    ->all();
+            }
+
+            // Solicitação ou amizade entre dois usuários, em qualquer direção.
+            public static function entre(int $usuarioId, int $outroId): ?self
+            {
+                return self::where(function ($query) use ($usuarioId, $outroId) {
+                    $query->where('solicitante_id', $usuarioId)
+                        ->where('destinatario_id', $outroId);
+                })->orWhere(function ($query) use ($usuarioId, $outroId) {
+                    $query->where('solicitante_id', $outroId)
+                        ->where('destinatario_id', $usuarioId);
+                })->first();
+            }
+
+            // O usuário pode ver o conteúdo do outro: é ele mesmo ou são amigos aceitos.
+            public static function podeVer(int $usuarioId, int $autorId): bool
+            {
+                if ($usuarioId === $autorId) {
+                    return true;
+                }
+
+                return self::entre($usuarioId, $autorId)?->status === 'aceita';
+            }
         }
 
 ?>
