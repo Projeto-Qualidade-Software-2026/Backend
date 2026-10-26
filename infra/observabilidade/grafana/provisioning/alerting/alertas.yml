@@ -36,6 +36,7 @@ groups:
                 - evaluator: { type: lt, params: [1] }
 
       # Dispara quando a CPU média da VM passa de 80% por 5 minutos.
+      # Conta só trabalho de verdade: espera de disco (iowait) tem alerta próprio abaixo.
       - uid: tpost-cpu-alta
         title: CPU da VM acima de 80%
         condition: C
@@ -52,7 +53,7 @@ groups:
             relativeTimeRange: { from: 600, to: 0 }
             model:
               refId: A
-              expr: 100 * (1 - avg(rate(node_cpu_seconds_total{mode="idle"}[5m])))
+              expr: 100 * (1 - sum(rate(node_cpu_seconds_total{mode=~"idle|iowait"}[5m])) / count(node_cpu_seconds_total{mode="idle"}))
               instant: true
           - refId: C
             datasourceUid: __expr__
@@ -90,3 +91,33 @@ groups:
               expression: A
               conditions:
                 - evaluator: { type: gt, params: [85] }
+
+      # Dispara quando o disco fica saturado: em mais de 30% do tempo TODOS os processos
+      # estão parados esperando I/O (pressure stall information do kernel), por 5 minutos.
+      - uid: tpost-disco-saturado
+        title: Disco da VM saturado (I/O)
+        condition: C
+        for: 5m
+        noDataState: NoData
+        execErrState: Error
+        labels:
+          severidade: critica
+        annotations:
+          summary: "Disco saturado: processos travados esperando I/O em {{ $$values.A.Value | printf \"%.0f\" }}% do tempo"
+          description: "Veja o painel 'Espera de disco' e quais containers mais leem/escrevem."
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: { from: 600, to: 0 }
+            model:
+              refId: A
+              expr: 100 * rate(node_pressure_io_stalled_seconds_total[5m])
+              instant: true
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [30] }

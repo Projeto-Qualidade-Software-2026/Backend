@@ -103,7 +103,10 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock:ro
       - alloy_data:/var/lib/alloy/data
     depends_on: [loki]
-    mem_limit: 256m
+    # Na VM ele usa ~200 MB com todos os containers. Com 256m ficava no limite, o kernel
+    # descartava o próprio binário da memória e relia do disco sem parar (~200 MB/s),
+    # saturando o SSD e travando tudo em I/O wait. 1g dá folga.
+    mem_limit: 1g
     restart: unless-stopped
     networks: [obs]
 
