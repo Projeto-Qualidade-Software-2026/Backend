@@ -35,7 +35,10 @@ return [
         ],
     ],
 
-    'anthropic' => [
-        'key' => env('ANTHROPIC_API_KEY'),
+    // IA de moderação própria (detect-ofense-model). Sem DETECT_API_URL a moderação fica desligada.
+    'detect' => [
+        'url' => env('DETECT_API_URL'),
+        'key' => env('DETECT_API_KEY'),
+        'timeout' => (int) env('DETECT_TIMEOUT', 2),
     ],
 ];

@@ -47,6 +47,10 @@ class BancoDeDadosTest extends TestCase
         $this->assertTrue(Schema::hasColumns('users', ['id', 'name', 'email', 'password', 'identificador_publico']));
         $this->assertTrue(Schema::hasColumns('amizades', ['id', 'solicitante_id', 'destinatario_id', 'status']));
         $this->assertTrue(Schema::hasColumns('personal_access_tokens', ['tokenable_id', 'token']));
+        $this->assertTrue(Schema::hasColumns('users', ['curso', 'ano', 'bio', 'avatar']));
+        $this->assertTrue(Schema::hasColumns('notificacoes', ['usuario_id', 'autor_id', 'tipo', 'publicacao_id', 'lida_em']));
+        $this->assertTrue(Schema::hasColumns('mensagens', ['remetente_id', 'destinatario_id', 'conteudo', 'imagem', 'lida_em']));
+        $this->assertTrue(Schema::hasColumns('noticias', ['titulo', 'resumo', 'imagem_url', 'categoria', 'publicado_em']));
     }
 
     public function test_migrations_podem_ser_revertidas_e_reaplicadas(): void

@@ -1,6 +1,7 @@
 <?php
 namespace App\Http\Controllers;
 
+    use Illuminate\Http\JsonResponse;
     use OpenApi\Attributes as OA;
 
     #[OA\Info(
@@ -24,6 +25,14 @@ namespace App\Http\Controllers;
 
     abstract class Controller
     {
-        //
+        // Resposta padrão quando a moderação bloqueia o texto (publicação ou comentário).
+        protected function bloqueadoPelaModeracao(string $origem, string $mensagem): JsonResponse
+        {
+            return response()->json([
+                'mensagem' => $mensagem,
+                'bloqueado' => true,
+                'origem' => $origem,
+            ], 403);
+        }
     }
 ?>

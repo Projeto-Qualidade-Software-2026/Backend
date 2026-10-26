@@ -34,7 +34,7 @@ APP_URL=https://$host
 REGISTRY=$REGISTRY
 APP_KEY=base64:$(openssl rand -base64 32)
 DB_PASSWORD=$(openssl rand -hex 24)
-ANTHROPIC_API_KEY=
+DETECT_API_KEY=$(openssl rand -hex 24)
 EOF
   echo "$arq criado."
 }
@@ -114,7 +114,10 @@ services:
       CACHE_STORE: database
       SESSION_DRIVER: database
       QUEUE_CONNECTION: sync
-      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      # Moderação de texto pela IA própria (serviço "detect", só na rede interna).
+      # Sem a chave a API ainda sobe; se a IA cair, os textos são liberados (ModeracaoService).
+      DETECT_API_URL: http://detect:8000
+      DETECT_API_KEY: ${DETECT_API_KEY:-}
     # A imagem base do FrankenPHP traz um healthcheck que consulta a porta de admin
     # do Caddy (2019), desligada no modo php-server: o container ficava "unhealthy"
     # mesmo funcionando. Aqui a saúde é a da própria API.
@@ -132,6 +135,23 @@ services:
       interna: {}
       edge:
         aliases: ["${ENV_TAG}-api"]
+
+  # IA de moderação (repositório Detect-Ofense-Model: FastAPI + PyTorch CPU, porta 8000).
+  # Só a API Laravel fala com ela, pela rede interna; não passa pelo Caddy.
+  detect:
+    image: ${REGISTRY}/detect-ofense-model:${ENV_TAG}
+    environment:
+      DETECT_MODEL: ensemble
+      DETECT_DEVICE: cpu
+      DETECT_API_KEY: ${DETECT_API_KEY:-}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+    restart: unless-stopped
+    networks: [interna]
 
   # Front web (Vite + nginx na porta 8080).
   web:
