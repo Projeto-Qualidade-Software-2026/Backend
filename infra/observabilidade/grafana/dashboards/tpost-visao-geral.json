@@ -208,7 +208,7 @@
     },
     {
       "type": "stat",
-      "title": "Dias até o certificado HTTPS vencer",
+      "title": "Dias até o 1º certificado HTTPS vencer",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -220,8 +220,8 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "min by (instance) ((probe_ssl_earliest_cert_expiry{job=\"blackbox\"} - time()) / 86400)",
-          "legendFormat": "{{instance}}",
+          "expr": "min((probe_ssl_earliest_cert_expiry{job=\"blackbox\"} - time()) / 86400)",
+          "legendFormat": "dias",
           "instant": true
         }
       ],
@@ -255,7 +255,7 @@
       "options": {
         "colorMode": "value",
         "graphMode": "none",
-        "textMode": "value_and_name",
+        "textMode": "value",
         "reduceOptions": {
           "calcs": [
             "lastNotNull"
@@ -398,7 +398,7 @@
     },
     {
       "type": "gauge",
-      "title": "CPU",
+      "title": "CPU (sem espera de disco)",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -410,7 +410,7 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "100 * (1 - avg(rate(node_cpu_seconds_total{mode=\"idle\"}[$__rate_interval])))",
+          "expr": "100 * (1 - sum(rate(node_cpu_seconds_total{mode=~\"idle|iowait\"}[$__rate_interval])) / count(node_cpu_seconds_total{mode=\"idle\"}))",
           "instant": true
         }
       ],
@@ -581,7 +581,7 @@
     },
     {
       "type": "timeseries",
-      "title": "CPU e memória da VM (%)",
+      "title": "CPU, espera de disco e memória da VM (%)",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -593,8 +593,17 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "100 * (1 - avg(rate(node_cpu_seconds_total{mode=\"idle\"}[$__rate_interval])))",
+          "expr": "100 * (1 - sum(rate(node_cpu_seconds_total{mode=~\"idle|iowait\"}[$__rate_interval])) / count(node_cpu_seconds_total{mode=\"idle\"}))",
           "legendFormat": "CPU"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "C",
+          "expr": "100 * avg(rate(node_cpu_seconds_total{mode=\"iowait\"}[$__rate_interval]))",
+          "legendFormat": "Espera de disco (iowait)"
         },
         {
           "datasource": {
@@ -620,7 +629,7 @@
       "id": 11,
       "gridPos": {
         "h": 6,
-        "w": 6,
+        "w": 12,
         "x": 12,
         "y": 14
       }
@@ -664,21 +673,85 @@
       "id": 12,
       "gridPos": {
         "h": 6,
-        "w": 6,
-        "x": 18,
-        "y": 14
+        "w": 12,
+        "x": 0,
+        "y": 20
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Espera de disco (pressão de I/O do kernel)",
+      "description": "% do tempo em que processos ficaram parados esperando o disco. 'todos' alto = disco saturado (tudo trava).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "A",
+          "expr": "100 * rate(node_pressure_io_waiting_seconds_total[$__rate_interval])",
+          "legendFormat": "algum processo esperando"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "B",
+          "expr": "100 * rate(node_pressure_io_stalled_seconds_total[$__rate_interval])",
+          "legendFormat": "todos travados"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "min": 0,
+          "max": 100,
+          "custom": {
+            "thresholdsStyle": {
+              "mode": "line"
+            },
+            "lineWidth": 1,
+            "fillOpacity": 10
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 30
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "id": 13,
+      "gridPos": {
+        "h": 6,
+        "w": 12,
+        "x": 12,
+        "y": 20
       }
     },
     {
       "type": "row",
       "title": "Containers (cAdvisor)",
-      "id": 13,
+      "id": 14,
       "collapsed": false,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 20
+        "y": 26
       },
       "panels": []
     },
@@ -718,12 +791,12 @@
           ]
         }
       },
-      "id": 14,
+      "id": 15,
       "gridPos": {
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 21
+        "y": 27
       }
     },
     {
@@ -762,24 +835,24 @@
           ]
         }
       },
-      "id": 15,
+      "id": 16,
       "gridPos": {
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 21
+        "y": 27
       }
     },
     {
       "type": "row",
       "title": "Logs (Loki) — filtre pelo ambiente no topo",
-      "id": 16,
+      "id": 17,
       "collapsed": false,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 29
+        "y": 35
       },
       "panels": []
     },
@@ -813,12 +886,12 @@
         },
         "overrides": []
       },
-      "id": 17,
+      "id": 18,
       "gridPos": {
         "h": 7,
         "w": 12,
         "x": 0,
-        "y": 30
+        "y": 36
       }
     },
     {
@@ -844,12 +917,12 @@
         "sortOrder": "Descending",
         "enableLogDetails": true
       },
-      "id": 18,
+      "id": 19,
       "gridPos": {
         "h": 7,
         "w": 12,
         "x": 12,
-        "y": 30
+        "y": 36
       }
     },
     {
@@ -876,24 +949,24 @@
         "enableLogDetails": true,
         "showLabels": false
       },
-      "id": 19,
+      "id": 20,
       "gridPos": {
         "h": 9,
         "w": 24,
         "x": 0,
-        "y": 37
+        "y": 43
       }
     },
     {
       "type": "row",
       "title": "Auditoria (requisito 5)",
-      "id": 20,
+      "id": 21,
       "collapsed": false,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 46
+        "y": 52
       },
       "panels": []
     },
@@ -920,12 +993,12 @@
         "sortOrder": "Descending",
         "enableLogDetails": true
       },
-      "id": 21,
+      "id": 22,
       "gridPos": {
         "h": 8,
         "w": 24,
         "x": 0,
-        "y": 47
+        "y": 53
       }
     },
     {
@@ -964,12 +1037,12 @@
         "showHeader": true,
         "cellHeight": "sm"
       },
-      "id": 22,
+      "id": 23,
       "gridPos": {
         "h": 9,
         "w": 24,
         "x": 0,
-        "y": 55
+        "y": 61
       }
     },
     {
@@ -1008,12 +1081,12 @@
         "showHeader": true,
         "cellHeight": "sm"
       },
-      "id": 23,
+      "id": 24,
       "gridPos": {
         "h": 9,
         "w": 24,
         "x": 0,
-        "y": 64
+        "y": 70
       }
     }
   ]
