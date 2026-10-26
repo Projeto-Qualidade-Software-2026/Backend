@@ -6,86 +6,86 @@ use App\Services\ModeracaoService;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Tests\TestCase;
 
-// ModeracaoService: a chamada à Anthropic é simulada com Http::fake (nada sai da máquina).
-// Regra principal: na dúvida, bloqueia. Só "APROVADO" libera a publicação.
+// ModeracaoService: a chamada à IA (detect-ofense-model) é simulada com Http::fake.
+// Regra principal: só bloqueia quando a IA responde "blocked". IA fora do ar libera o texto.
 class ModeracaoServiceTest extends TestCase
 {
-    private const URL = 'https://api.anthropic.com/v1/messages';
+    private const URL = 'http://detect:8000/v1/analyze';
 
     protected function setUp(): void
     {
         parent::setUp();
-        config(['services.anthropic.key' => 'chave-de-teste']);
+        config(['services.detect.url' => 'http://detect:8000/', 'services.detect.key' => 'chave-de-teste', 'services.detect.timeout' => 2]);
         Http::preventStrayRequests();
     }
 
-    private function respostaDaIa(string $texto, int $status = 200): void
+    private function respostaDaIa(string $status, int $http = 200): void
     {
-        Http::fake([self::URL => Http::response(['content' => [['type' => 'text', 'text' => $texto]]], $status)]);
+        Http::fake([self::URL => Http::response([
+            'status' => $status,
+            'label' => $status === 'blocked' ? 'OFENSIVO' : 'NAO_OFENSIVO',
+            'reasons' => $status === 'blocked' ? [['rule' => 'ofensivo>=0.80']] : [],
+        ], $http)]);
     }
 
-    public function test_aprova_quando_a_ia_responde_aprovado(): void
+    public function test_aprova_quando_a_ia_responde_approved(): void
     {
-        $this->respostaDaIa('APROVADO');
+        $this->respostaDaIa('approved');
 
         $this->assertTrue((new ModeracaoService)->aprovar('Bom dia, turma!'));
     }
 
-    public function test_aceita_variacoes_de_caixa_e_espacos(): void
+    public function test_recusa_quando_a_ia_responde_blocked_e_nao_loga_o_texto(): void
     {
-        $this->respostaDaIa("  aprovado \n");
+        $this->respostaDaIa('blocked');
+        Log::spy();
 
-        $this->assertTrue((new ModeracaoService)->aprovar('Bom dia'));
+        $this->assertFalse((new ModeracaoService)->aprovar('texto ofensivo secreto', 'comentario'));
+
+        Log::shouldHaveReceived('info')->once()->withArgs(
+            fn (string $mensagem, array $contexto) => $contexto === ['origem' => 'comentario', 'rotulo' => 'OFENSIVO', 'regras' => ['ofensivo>=0.80']]
+        );
     }
 
-    public function test_recusa_quando_a_ia_responde_recusado(): void
+    public function test_libera_quando_a_moderacao_esta_desligada_e_nem_chama_a_ia(): void
     {
-        $this->respostaDaIa('RECUSADO');
-
-        $this->assertFalse((new ModeracaoService)->aprovar('texto ofensivo'));
-    }
-
-    public function test_recusa_resposta_ambigua(): void
-    {
-        $this->respostaDaIa('Acho que está APROVADO, mas não tenho certeza');
-
-        $this->assertFalse((new ModeracaoService)->aprovar('texto'));
-    }
-
-    public function test_bloqueia_sem_chave_configurada_e_nem_chama_a_api(): void
-    {
-        config(['services.anthropic.key' => null]);
+        config(['services.detect.url' => null]);
         Http::fake();
 
-        $this->assertFalse((new ModeracaoService)->aprovar('texto'));
+        $this->assertTrue((new ModeracaoService)->aprovar('texto'));
         Http::assertNothingSent();
     }
 
-    public function test_bloqueia_quando_a_api_falha(): void
+    public function test_libera_quando_a_ia_responde_erro(): void
     {
-        $this->respostaDaIa('APROVADO', 500);
+        $this->respostaDaIa('blocked', 500);
+        Log::spy();
 
-        $this->assertFalse((new ModeracaoService)->aprovar('texto'));
+        $this->assertTrue((new ModeracaoService)->aprovar('texto'));
+        Log::shouldHaveReceived('warning')->once();
     }
 
-    public function test_bloqueia_quando_a_conexao_cai(): void
+    public function test_libera_quando_a_conexao_cai(): void
     {
         Http::fake([self::URL => fn () => throw new ConnectionException('timeout')]);
+        Log::spy();
 
-        $this->assertFalse((new ModeracaoService)->aprovar('texto'));
+        $this->assertTrue((new ModeracaoService)->aprovar('texto'));
+        Log::shouldHaveReceived('warning')->once();
     }
 
-    public function test_envia_a_chave_e_o_texto_para_a_anthropic(): void
+    public function test_envia_a_chave_e_o_texto_para_a_ia(): void
     {
-        $this->respostaDaIa('APROVADO');
+        $this->respostaDaIa('approved');
 
-        (new ModeracaoService)->aprovar('Prova de cálculo amanhã');
+        (new ModeracaoService)->aprovar('Prova de cálculo amanhã', 'publicacao');
 
         Http::assertSent(fn (Request $requisicao) => $requisicao->url() === self::URL
-            && $requisicao->hasHeader('x-api-key', 'chave-de-teste')
-            && $requisicao->hasHeader('anthropic-version')
-            && str_contains($requisicao['messages'][0]['content'], 'Prova de cálculo amanhã'));
+            && $requisicao->hasHeader('X-API-Key', 'chave-de-teste')
+            && $requisicao['text'] === 'Prova de cálculo amanhã'
+            && $requisicao['id'] === 'publicacao');
     }
 }

@@ -3,6 +3,7 @@ namespace App\Http\Controllers\Api;
     use App\Http\Controllers\Controller;
     use App\Models\Amizade;
     use App\Models\Publicacao;
+    use App\Services\ModeracaoService;
     use Illuminate\Http\JsonResponse;
     use Illuminate\Http\Request;
     use Illuminate\Support\Facades\Storage;
@@ -157,13 +158,17 @@ namespace App\Http\Controllers\Api;
                     description: 'Usuário não autenticado'
                 ),
                 new OA\Response(
+                    response: 403,
+                    description: 'Texto bloqueado pela moderação (resposta com "bloqueado": true)'
+                ),
+                new OA\Response(
                     response: 422,
                     description: 'Dados inválidos'
                 )
             ]
         )]
         // Cria uma publicação com texto e, opcionalmente, uma imagem ou um vídeo.
-        public function criar(Request $request): JsonResponse
+        public function criar(Request $request, ModeracaoService $moderacao): JsonResponse
         {
             $dados = $request->validate(
                 [
@@ -177,6 +182,11 @@ namespace App\Http\Controllers\Api;
                     'video.max' => 'O vídeo não pode ultrapassar 50 MB.',
                 ]
             );
+
+            // Antes de gravar qualquer coisa (inclusive a mídia): texto bloqueado não é publicado.
+            if (! $moderacao->aprovar($dados['conteudo'], 'publicacao')) {
+                return $this->bloqueadoPelaModeracao('publicacao', 'Sua publicação não foi enviada porque viola as regras da comunidade.');
+            }
 
             $caminhoImagem = null;
             $caminhoVideo = null;
@@ -192,7 +202,7 @@ namespace App\Http\Controllers\Api;
                     ->store('publicacoes/videos', 'public');
             }
 
-            // Salva a publicação sem chamar a API externa de moderação.
+            // Salva a publicação já aprovada pela moderação.
             $publicacao = Publicacao::create([
                 'usuario_id' => $request->user()->id,
                 'conteudo' => $dados['conteudo'],

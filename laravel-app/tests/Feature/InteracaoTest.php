@@ -2,11 +2,13 @@
 
 namespace Tests\Feature;
 
+use App\Models\Comentario;
 use App\Models\Curtida;
 use App\Models\Publicacao;
 use App\Models\Repostagem;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
@@ -133,5 +135,22 @@ class InteracaoTest extends TestCase
         $this->postJson('/api/publicacoes/999/curtir')->assertNotFound();
         $this->postJson('/api/publicacoes/999/comentarios', ['conteudo' => 'oi'])->assertNotFound();
         $this->postJson('/api/publicacoes/999/repostar')->assertNotFound();
+    }
+
+    public function test_comentario_bloqueado_pela_moderacao_responde_403_sem_criar_nem_notificar(): void
+    {
+        config(['services.detect.url' => 'http://detect:8000']);
+        Http::fake(['detect:8000/*' => Http::response(['status' => 'blocked', 'label' => 'DISCURSO_ODIO', 'reasons' => []])]);
+
+        $this->postJson("/api/publicacoes/{$this->publicacao->id}/comentarios", ['conteudo' => 'texto ofensivo'])
+            ->assertForbidden()
+            ->assertExactJson([
+                'mensagem' => 'Seu comentário não foi enviado porque viola as regras da comunidade.',
+                'bloqueado' => true,
+                'origem' => 'comentario',
+            ]);
+
+        $this->assertSame(0, Comentario::count());
+        $this->assertDatabaseCount('notificacoes', 0);
     }
 }

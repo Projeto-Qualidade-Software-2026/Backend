@@ -10,6 +10,7 @@ use App\Models\Repostagem;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
@@ -378,5 +379,45 @@ class FeedTest extends TestCase
         $this->postJson('/api/publicacoes', ['conteudo' => 'x'])->assertUnauthorized();
         $this->getJson('/api/publicacoes/1')->assertUnauthorized();
         $this->getJson('/api/publicacoes/1/comentarios')->assertUnauthorized();
+    }
+
+    public function test_publicacao_bloqueada_pela_moderacao_responde_403_e_nao_grava_nada(): void
+    {
+        Storage::fake('public');
+        config(['services.detect.url' => 'http://detect:8000']);
+        Http::fake(['detect:8000/*' => Http::response(['status' => 'blocked', 'label' => 'OFENSIVO', 'reasons' => []])]);
+        Sanctum::actingAs($this->ana);
+
+        $imagem = UploadedFile::fake()->createWithContent('foto.png', base64_decode(self::PNG_1X1));
+
+        $this->post('/api/publicacoes', ['conteudo' => 'texto ofensivo', 'imagem' => $imagem], ['Accept' => 'application/json'])
+            ->assertForbidden()
+            ->assertExactJson([
+                'mensagem' => 'Sua publicação não foi enviada porque viola as regras da comunidade.',
+                'bloqueado' => true,
+                'origem' => 'publicacao',
+            ]);
+
+        $this->assertDatabaseCount('publicacoes', 0);
+        $this->assertSame([], Storage::disk('public')->allFiles());
+    }
+
+    public function test_publicacao_aprovada_pela_moderacao_e_criada(): void
+    {
+        config(['services.detect.url' => 'http://detect:8000']);
+        Http::fake(['detect:8000/*' => Http::response(['status' => 'approved', 'label' => 'NAO_OFENSIVO', 'reasons' => []])]);
+        Sanctum::actingAs($this->ana);
+
+        $this->postJson('/api/publicacoes', ['conteudo' => 'Bom dia, turma!'])->assertCreated();
+        $this->assertDatabaseCount('publicacoes', 1);
+    }
+
+    public function test_publicacao_e_criada_quando_a_ia_esta_fora_do_ar(): void
+    {
+        config(['services.detect.url' => 'http://detect:8000']);
+        Http::fake(['detect:8000/*' => Http::response('erro', 503)]);
+        Sanctum::actingAs($this->ana);
+
+        $this->postJson('/api/publicacoes', ['conteudo' => 'Bom dia, turma!'])->assertCreated();
     }
 }

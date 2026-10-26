@@ -7,6 +7,7 @@ namespace App\Http\Controllers\Api;
     use App\Models\Notificacao;
     use App\Models\Publicacao;
     use App\Models\Repostagem;
+    use App\Services\ModeracaoService;
     use Illuminate\Http\JsonResponse;
     use Illuminate\Http\Request;
     use OpenApi\Attributes as OA;
@@ -215,6 +216,10 @@ namespace App\Http\Controllers\Api;
                     description: 'Usuário não autenticado'
                 ),
                 new OA\Response(
+                    response: 403,
+                    description: 'Texto bloqueado pela moderação (resposta com "bloqueado": true)'
+                ),
+                new OA\Response(
                     response: 422,
                     description: 'Dados inválidos'
                 )
@@ -222,13 +227,17 @@ namespace App\Http\Controllers\Api;
         )]
 
         // Adiciona um comentário a uma publicação
-        public function comentar(Request $request, int $id): JsonResponse
+        public function comentar(Request $request, int $id, ModeracaoService $moderacao): JsonResponse
         {
             $dados = $request->validate([
                 'conteudo' => 'required|string|max:280',
             ]);
 
             $publicacao = Publicacao::findOrFail($id);
+
+            if (! $moderacao->aprovar($dados['conteudo'], 'comentario')) {
+                return $this->bloqueadoPelaModeracao('comentario', 'Seu comentário não foi enviado porque viola as regras da comunidade.');
+            }
 
             $comentario = Comentario::create([
                 'usuario_id' => $request->user()->id,
