@@ -5,50 +5,58 @@ namespace Database\Seeders;
 use App\Models\Noticia;
 use Illuminate\Database\Seeder;
 
-// Notícias iniciais da universidade, as mesmas do protótipo do Figma.
+// Notícias da universidade, tiradas de https://noticias.toledoprudente.edu.br/ (junho de 2024).
+// Título e data são os do site; o resumo é um trecho curto da matéria e a capa é a da listagem.
 // Pode rodar de novo: atualiza pelo título em vez de duplicar.
 class NoticiaSeeder extends Seeder
 {
+    private const IMAGENS = 'https://web.toledoprudente.edu.br/sistemas/imagens/noticias/';
+
     private const NOTICIAS = [
         [
-            'titulo' => 'Toledo Prudente abre inscrições para Iniciação Científica 2026',
-            'resumo' => 'As inscrições para o PIBIC 2026 estão abertas até 30 de setembro. São 150 vagas com bolsas de R$ 600/mês para alunos de todos os cursos.',
-            'imagem_url' => 'https://images.unsplash.com/photo-1541339907198-e08756dedf3f?w=700&h=380&fit=crop&auto=format',
-            'categoria' => 'Pesquisa',
-            'publicado_em' => '2026-09-02 12:00:00',
-        ],
-        [
-            'titulo' => 'Semana Acadêmica 2026 terá mais de 80 palestras e workshops',
-            'resumo' => 'O evento ocorre de 15 a 20 de setembro e contará com especialistas nacionais e internacionais em diversas áreas.',
-            'imagem_url' => 'https://images.unsplash.com/photo-1540575467063-178a50c2df87?w=700&h=380&fit=crop&auto=format',
-            'categoria' => 'Eventos',
-            'publicado_em' => '2026-09-01 12:00:00',
-        ],
-        [
-            'titulo' => 'Biblioteca amplia acervo digital com 50 mil novos títulos',
-            'resumo' => 'A biblioteca virtual da Toledo Prudente agora conta com mais de 200 mil títulos disponíveis gratuitamente.',
-            'imagem_url' => null,
-            'categoria' => 'Biblioteca',
-            'publicado_em' => '2026-08-29 12:00:00',
-        ],
-        [
-            'titulo' => 'Alunos de Medicina conquistam 1º lugar no Congresso Paulista de Saúde',
-            'resumo' => 'Equipe venceu a categoria de pesquisa clínica com trabalho inovador sobre diabetes tipo 2 em populações jovens.',
-            'imagem_url' => 'https://images.unsplash.com/photo-1576091160550-2173dba999ef?w=700&h=380&fit=crop&auto=format',
+            'titulo' => 'Curso de Fisioterapia e Terapia Ocupacional da Toledo Prudente são homenageados pelo CREFITO-3',
+            'resumo' => 'Em cerimônia na Câmara Municipal de Presidente Prudente, os cursos foram reconhecidos pelo esforço em manter o ensino de qualidade durante a pandemia de COVID-19.',
+            'imagem_url' => self::IMAGENS.'2024-06-26_10-00_Design%20sem%20nome%20(26).png',
             'categoria' => 'Conquistas',
-            'publicado_em' => '2026-08-27 12:00:00',
+            'publicado_em' => '2024-06-26 13:20:00',
         ],
         [
-            'titulo' => 'Nova parceria amplia estágios remunerados para Direito',
-            'resumo' => 'Mais de 30 vagas de estágio disponíveis para estudantes do 4º ao 5º ano a partir de outubro.',
-            'imagem_url' => null,
-            'categoria' => 'Estágios',
-            'publicado_em' => '2026-08-25 12:00:00',
+            'titulo' => 'Alunos da Toledo Prudente já podem se inscrever na 7ª Edição do HackLab',
+            'resumo' => 'A competição da Semesp reúne estudantes para resolver desafios reais do Ensino Superior, com premiação de até R$ 10 mil. A final será em São Paulo, de 17 a 19 de setembro.',
+            'imagem_url' => self::IMAGENS.'2024-06-20_19-11_1200X675-CapadeNoticias%20c%C3%B3pia.jpg',
+            'categoria' => 'Eventos',
+            'publicado_em' => '2024-06-20 19:11:00',
         ],
+        [
+            'titulo' => 'Toledo Prudente Recebe 8° Selo OAB em Brasília',
+            'resumo' => 'O Centro Universitário recebeu o 8° Selo OAB Recomenda, que reconhece a qualidade do curso de Direito, em cerimônia realizada em Brasília.',
+            'imagem_url' => self::IMAGENS.'2024-06-20_08-02_capa%20de%20not%C3%ADcia%20(1).png',
+            'categoria' => 'Conquistas',
+            'publicado_em' => '2024-06-20 08:02:00',
+        ],
+        [
+            'titulo' => 'Pós-graduação da Toledo Prudente anuncia novos cursos de Direito',
+            'resumo' => 'São cinco especializações com vagas neste semestre, duas delas novas: Direito Notarial e Registral e Planejamento familiar e sucessório. As aulas começam em agosto.',
+            'imagem_url' => self::IMAGENS.'2024-06-14_16-45_capa%20de%20not%C3%ADcia.png',
+            'categoria' => 'Pós-graduação',
+            'publicado_em' => '2024-06-14 16:45:00',
+        ],
+    ];
+
+    // As cinco notícias do protótipo do Figma, que este seeder semeava antes. São removidas
+    // (só estes títulos) para não aparecerem junto das reais em bancos já semeados.
+    private const ANTIGAS = [
+        'Toledo Prudente abre inscrições para Iniciação Científica 2026',
+        'Semana Acadêmica 2026 terá mais de 80 palestras e workshops',
+        'Biblioteca amplia acervo digital com 50 mil novos títulos',
+        'Alunos de Medicina conquistam 1º lugar no Congresso Paulista de Saúde',
+        'Nova parceria amplia estágios remunerados para Direito',
     ];
 
     public function run(): void
     {
+        Noticia::whereIn('titulo', self::ANTIGAS)->delete();
+
         foreach (self::NOTICIAS as $noticia) {
             Noticia::updateOrCreate(['titulo' => $noticia['titulo']], $noticia);
         }
