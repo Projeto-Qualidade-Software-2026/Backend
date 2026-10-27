@@ -72,6 +72,10 @@ services:
       # Sem a chave a API ainda sobe; se a IA cair, os textos são liberados (ModeracaoService).
       DETECT_API_URL: http://detect:8000
       DETECT_API_KEY: ${DETECT_API_KEY:-}
+    # Fotos e vídeos enviados (posts e mensagens): sem o volume, cada deploy recria o
+    # container e apaga os arquivos, deixando as publicações com mídia quebrada.
+    volumes:
+      - api_storage:/app/storage/app/public
     # A imagem base do FrankenPHP traz um healthcheck que consulta a porta de admin
     # do Caddy (2019), desligada no modo php-server: o container ficava "unhealthy"
     # mesmo funcionando. Aqui a saúde é a da própria API.
@@ -132,3 +136,4 @@ networks:
 
 volumes:
   db_data: {}
+  api_storage: {}
