@@ -1,6 +1,7 @@
 # Proxy reverso do TPost: um IP, vários endereços, HTTPS automático (Let's Encrypt).
 # Os nomes vêm do .env ao lado (PROD_HOST, HOMOLOG_HOST, ...).
-# Web e API ficam no mesmo endereço: /api e /docs vão para o Laravel, o resto para o front.
+# Web e API ficam no mesmo endereço: /api, /docs e /storage (fotos e vídeos enviados) vão para o
+# Laravel, o resto para o front.
 
 (comum) {
 	encode zstd gzip
@@ -20,6 +21,9 @@
 	handle /docs* {
 		reverse_proxy production-api:8080
 	}
+	handle /storage/* {
+		reverse_proxy production-api:8080
+	}
 	handle {
 		reverse_proxy production-web:8080
 	}
@@ -31,6 +35,9 @@
 		reverse_proxy homolog-api:8080
 	}
 	handle /docs* {
+		reverse_proxy homolog-api:8080
+	}
+	handle /storage/* {
 		reverse_proxy homolog-api:8080
 	}
 	handle {
